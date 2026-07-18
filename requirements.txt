@@ -1,0 +1,7 @@
+Flask
+numpy
+openpyxl
+pandas
+scikit-learn
+waitress
+xlrd
