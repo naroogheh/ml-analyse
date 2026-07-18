@@ -14,13 +14,17 @@ from sklearn.base import BaseEstimator
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import (
+    AdaBoostClassifier,
+    AdaBoostRegressor,
+    ExtraTreesClassifier,
+    ExtraTreesRegressor,
     GradientBoostingClassifier,
     GradientBoostingRegressor,
     RandomForestClassifier,
     RandomForestRegressor,
 )
 from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
+from sklearn.linear_model import ElasticNet, LinearRegression, LogisticRegression, Ridge
 from sklearn.metrics import (
     accuracy_score,
     f1_score,
@@ -32,6 +36,7 @@ from sklearn.metrics import (
     recall_score,
 )
 from sklearn.model_selection import train_test_split
+from sklearn.naive_bayes import GaussianNB
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 from sklearn.pipeline import Pipeline
 from sklearn.inspection import permutation_importance
@@ -57,6 +62,40 @@ def health() -> Any:
 def columns() -> Any:
     frame = read_uploaded_frame()
     return jsonify({"columns": frame.columns.tolist(), "rows": len(frame)})
+
+
+@app.post("/data")
+def data_page() -> Any:
+    frame = read_uploaded_frame()
+    try:
+        page = max(1, int(request.form.get("page", "1")))
+        per_page = int(request.form.get("per_page", "10"))
+    except ValueError:
+        return error("شماره صفحه یا تعداد ردیف معتبر نیست.", 400)
+
+    if per_page not in {10, 25, 50}:
+        return error("تعداد ردیف هر صفحه باید ۱۰، ۲۵ یا ۵۰ باشد.", 400)
+
+    total_rows = len(frame)
+    total_pages = max(1, math.ceil(total_rows / per_page))
+    page = min(page, total_pages)
+    start = (page - 1) * per_page
+    page_frame = frame.iloc[start : start + per_page]
+    rows = [
+        [json_safe_value(value) for value in row]
+        for row in page_frame.itertuples(index=False, name=None)
+    ]
+    return jsonify(
+        {
+            "columns": frame.columns.tolist(),
+            "rows": rows,
+            "page": page,
+            "per_page": per_page,
+            "total_rows": total_rows,
+            "total_pages": total_pages,
+            "start_row": start + 1,
+        }
+    )
 
 
 @app.post("/analyze")
@@ -299,9 +338,19 @@ def classification_models(train_size: int) -> list[tuple[str, BaseEstimator, str
             "Gini Impurity",
         ),
         (
+            "Extra Trees",
+            ExtraTreesClassifier(n_estimators=200, random_state=RANDOM_STATE, n_jobs=-1),
+            "Gini Impurity",
+        ),
+        (
             "Gradient Boosting",
             GradientBoostingClassifier(random_state=RANDOM_STATE),
             "Log Loss",
+        ),
+        (
+            "AdaBoost",
+            AdaBoostClassifier(n_estimators=100, random_state=RANDOM_STATE),
+            "Exponential Loss",
         ),
         (
             "Decision Tree",
@@ -321,6 +370,11 @@ def classification_models(train_size: int) -> list[tuple[str, BaseEstimator, str
             ),
             "Hinge Loss",
         ),
+        (
+            "Gaussian Naive Bayes",
+            GaussianNB(),
+            "Negative Log-Likelihood",
+        ),
     ]
 
 
@@ -330,14 +384,29 @@ def regression_models(train_size: int) -> list[tuple[str, BaseEstimator, str]]:
         ("Linear Regression", LinearRegression(), "Mean Squared Error"),
         ("Ridge Regression", Ridge(alpha=1.0), "MSE + L2 Penalty"),
         (
+            "Elastic Net",
+            ElasticNet(alpha=0.1, l1_ratio=0.5, max_iter=5_000, random_state=RANDOM_STATE),
+            "MSE + L1/L2 Penalty",
+        ),
+        (
             "Random Forest",
             RandomForestRegressor(n_estimators=200, random_state=RANDOM_STATE, n_jobs=-1),
+            "Squared Error",
+        ),
+        (
+            "Extra Trees",
+            ExtraTreesRegressor(n_estimators=200, random_state=RANDOM_STATE, n_jobs=-1),
             "Squared Error",
         ),
         (
             "Gradient Boosting",
             GradientBoostingRegressor(random_state=RANDOM_STATE),
             "Squared Error",
+        ),
+        (
+            "AdaBoost",
+            AdaBoostRegressor(n_estimators=100, random_state=RANDOM_STATE),
+            "Linear Loss",
         ),
         (
             "Decision Tree",
@@ -448,6 +517,18 @@ def calculate_feature_importance(
 
 def rounded(value: float) -> float | None:
     return round(float(value), 6) if np.isfinite(value) else None
+
+
+def json_safe_value(value: Any) -> Any:
+    if pd.isna(value):
+        return None
+    if isinstance(value, (pd.Timestamp, pd.Timedelta)):
+        return str(value)
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
 
 
 class ApiError(Exception):

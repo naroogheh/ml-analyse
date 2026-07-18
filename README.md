@@ -12,7 +12,7 @@
 - تقسیم داده به ۸۰٪ آموزش و ۲۰٪ آزمون
 - نمایش تابع هزینه، معیارهای ارزیابی و زمان آموزش هر مدل
 
-مدل‌های دسته‌بندی شامل Logistic Regression، Random Forest، Gradient Boosting، Decision Tree، KNN و SVM هستند. مدل‌های رگرسیون شامل Linear Regression، Ridge، Random Forest، Gradient Boosting، Decision Tree و KNN هستند.
+مدل‌های دسته‌بندی شامل Logistic Regression، Random Forest، Extra Trees، Gradient Boosting، AdaBoost، Decision Tree، KNN، SVM و Gaussian Naive Bayes هستند. مدل‌های رگرسیون شامل Linear Regression، Ridge، Elastic Net، Random Forest، Extra Trees، Gradient Boosting، AdaBoost، Decision Tree و KNN هستند.
 
 ## اجرا با Docker Compose
 

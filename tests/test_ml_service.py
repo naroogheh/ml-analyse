@@ -43,6 +43,27 @@ def test_columns_returns_dataset_metadata(client):
     assert len(payload["columns"]) == 9
 
 
+def test_data_endpoint_returns_requested_page(client):
+    response = client.post(
+        "/data",
+        data={
+            "file": sample_upload("house_prices.csv"),
+            "page": "2",
+            "per_page": "10",
+        },
+        content_type="multipart/form-data",
+    )
+
+    payload = response.get_json()
+    assert response.status_code == 200
+    assert payload["page"] == 2
+    assert payload["total_pages"] == 5
+    assert payload["total_rows"] == 48
+    assert payload["start_row"] == 11
+    assert len(payload["rows"]) == 10
+    assert payload["columns"][-1] == "price_million_toman"
+
+
 def test_regression_analysis_returns_models_metrics_and_importance(client):
     response = client.post(
         "/analyze",
@@ -56,7 +77,7 @@ def test_regression_analysis_returns_models_metrics_and_importance(client):
     payload = response.get_json()
     assert response.status_code == 200, payload
     assert payload["problem_type"] == "regression"
-    assert len(payload["results"]) == 6
+    assert len(payload["results"]) == 9
     assert payload["best_model"] in {result["model"] for result in payload["results"]}
     assert payload["data_overview"]["feature_count"] == 8
 
@@ -80,7 +101,7 @@ def test_classification_analysis_returns_models_metrics_and_balanced_chart(clien
     payload = response.get_json()
     assert response.status_code == 200, payload
     assert payload["problem_type"] == "classification"
-    assert len(payload["results"]) == 6
+    assert len(payload["results"]) == 9
     assert payload["data_overview"]["target_chart"]["kind"] == "classes"
     assert sorted(payload["data_overview"]["target_chart"]["values"]) == [24, 24]
 

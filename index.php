@@ -84,6 +84,24 @@ declare(strict_types=1);
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9m5 10V5m5 14v-7m5 7V3"/></svg>
                 <span>اجرای مدل‌ها و مقایسه نتایج</span>
             </button>
+            <div class="processing-progress hidden" id="processingProgress" aria-live="polite">
+                <div class="progress-meta">
+                    <span id="progressStage">در حال آماده‌سازی داده‌ها</span>
+                    <strong id="progressPercent">۰٪</strong>
+                </div>
+                <div
+                    class="progress-track"
+                    id="progressBar"
+                    role="progressbar"
+                    aria-label="پیشرفت تقریبی پردازش داده"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    aria-valuenow="0"
+                >
+                    <i id="progressFill"></i>
+                </div>
+                <small>درصد آموزش مدل‌ها تقریبی است و پس از دریافت نتیجه به ۱۰۰٪ می‌رسد.</small>
+            </div>
             <p class="message" id="analyzeMessage" role="alert" aria-live="polite"></p>
         </section>
 

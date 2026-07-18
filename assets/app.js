@@ -86,18 +86,44 @@ async function inspectFile(file) {
 async function analyze() {
     if (!selectedFile || !targetColumn.value) return;
     const message = document.querySelector("#analyzeMessage");
+    let progress = 2;
+    let progressTimer = null;
     message.textContent = "";
     analyzeButton.disabled = true;
     analyzeButton.querySelector("span").textContent = "مدل‌ها در حال آموزش هستند...";
     document.querySelector("#serviceStatus").innerHTML = "<i aria-hidden=\"true\"></i> در حال پردازش";
+    setProcessingProgress(progress, "در حال آماده‌سازی فایل");
 
     try {
-        const data = await postFile("analyze", targetColumn.value);
+        const data = await postFileWithProgress("analyze", targetColumn.value, {
+            onUpload: ratio => {
+                progress = Math.max(progress, Math.round(5 + ratio * 15));
+                setProcessingProgress(progress, "در حال ارسال و خواندن داده‌ها");
+            },
+            onProcessing: () => {
+                progress = Math.max(progress, 22);
+                setProcessingProgress(progress, "در حال پیش‌پردازش و آموزش مدل‌ها");
+                progressTimer = window.setInterval(() => {
+                    const increment = progress < 45 ? 3 : progress < 75 ? 2 : 1;
+                    progress = Math.min(92, progress + increment);
+                    const stage = progress < 45
+                        ? "در حال پاک‌سازی و آماده‌سازی داده‌ها"
+                        : progress < 78
+                            ? "در حال آموزش الگوریتم‌ها"
+                            : "در حال محاسبه معیارها و اهمیت ویژگی‌ها";
+                    setProcessingProgress(progress, stage);
+                }, 700);
+            }
+        });
+        window.clearInterval(progressTimer);
+        setProcessingProgress(100, "پردازش با موفقیت کامل شد");
         renderResults(data);
         resultsPanel.classList.remove("hidden");
         document.querySelector("#step3").classList.add("active");
         resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (error) {
+        window.clearInterval(progressTimer);
+        setProcessingProgress(progress, "پردازش ناموفق بود", true);
         message.textContent = error.message;
     } finally {
         analyzeButton.disabled = false;
@@ -106,10 +132,11 @@ async function analyze() {
     }
 }
 
-async function postFile(action, target = "") {
+async function postFile(action, target = "", fields = {}) {
     const body = new FormData();
     body.append("file", selectedFile);
     if (target) body.append("target", target);
+    Object.entries(fields).forEach(([key, value]) => body.append(key, String(value)));
 
     const response = await fetch(`api.php?action=${encodeURIComponent(action)}`, {
         method: "POST",
@@ -123,6 +150,50 @@ async function postFile(action, target = "") {
     }
     if (!response.ok || data.error) throw new Error(data.error || "خطایی در پردازش رخ داد.");
     return data;
+}
+
+function postFileWithProgress(action, target, callbacks = {}) {
+    return new Promise((resolve, reject) => {
+        const body = new FormData();
+        body.append("file", selectedFile);
+        body.append("target", target);
+
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", `api.php?action=${encodeURIComponent(action)}`);
+        xhr.timeout = 190000;
+        xhr.responseType = "json";
+
+        xhr.upload.addEventListener("progress", event => {
+            if (event.lengthComputable) callbacks.onUpload?.(event.loaded / event.total);
+        });
+        xhr.upload.addEventListener("load", () => callbacks.onProcessing?.());
+        xhr.addEventListener("load", () => {
+            const data = xhr.response;
+            if (!data || typeof data !== "object") {
+                reject(new Error("پاسخ سرویس قابل خواندن نیست."));
+                return;
+            }
+            if (xhr.status < 200 || xhr.status >= 300 || data.error) {
+                reject(new Error(data.error || "خطایی در پردازش رخ داد."));
+                return;
+            }
+            resolve(data);
+        });
+        xhr.addEventListener("timeout", () => reject(new Error("زمان پردازش بیش از حد مجاز شد.")));
+        xhr.addEventListener("error", () => reject(new Error("ارتباط با سرویس پردازش برقرار نشد.")));
+        xhr.send(body);
+    });
+}
+
+function setProcessingProgress(percent, stage, isError = false) {
+    const panel = document.querySelector("#processingProgress");
+    const normalized = Math.max(0, Math.min(100, Math.round(percent)));
+    panel.classList.remove("hidden");
+    panel.classList.toggle("is-error", isError);
+    document.querySelector("#progressStage").textContent = stage;
+    document.querySelector("#progressPercent").textContent = `${faNumber(normalized)}٪`;
+    document.querySelector("#progressFill").style.width = `${normalized}%`;
+    document.querySelector("#progressBar").setAttribute("aria-valuenow", String(normalized));
 }
 
 function renderResults(data) {
@@ -230,8 +301,130 @@ function createOverviewPanel(data) {
     const heading = document.createElement("h3");
     heading.textContent = "رتبه‌بندی سریع مدل‌ها";
     comparison.append(heading, createComparisonTable(data));
-    wrapper.append(stats, charts, comparison);
+    wrapper.append(stats, charts, createDataSection(data.target), comparison);
     return wrapper;
+}
+
+function createDataSection(target) {
+    const section = document.createElement("section");
+    section.className = "dataset-table-card";
+    const header = document.createElement("div");
+    header.className = "dataset-table-header";
+    const title = document.createElement("div");
+    const heading = document.createElement("h3");
+    heading.textContent = "جدول داده‌ها";
+    const hint = document.createElement("p");
+    hint.textContent = "ستون هدف با رنگ متفاوت مشخص شده است.";
+    title.append(heading, hint);
+
+    const pageSizeLabel = document.createElement("label");
+    pageSizeLabel.textContent = "ردیف در صفحه";
+    const pageSize = document.createElement("select");
+    pageSize.setAttribute("aria-label", "تعداد ردیف در هر صفحه");
+    [10, 25, 50].forEach(value => {
+        const option = document.createElement("option");
+        option.value = String(value);
+        option.textContent = faNumber(value);
+        pageSize.append(option);
+    });
+    pageSizeLabel.append(pageSize);
+    header.append(title, pageSizeLabel);
+
+    const content = document.createElement("div");
+    content.className = "dataset-table-content";
+    section.append(header, content);
+    pageSize.addEventListener("change", () => loadDataPage(content, target, 1, Number(pageSize.value)));
+    loadDataPage(content, target, 1, Number(pageSize.value));
+    return section;
+}
+
+async function loadDataPage(container, target, page, perPage) {
+    const requestId = String(Number(container.dataset.requestId || 0) + 1);
+    container.dataset.requestId = requestId;
+    container.setAttribute("aria-busy", "true");
+    const loading = document.createElement("p");
+    loading.className = "empty-state";
+    loading.textContent = "در حال دریافت داده‌های این صفحه...";
+    container.replaceChildren(loading);
+
+    try {
+        const data = await postFile("data", "", { page, per_page: perPage });
+        if (container.dataset.requestId !== requestId) return;
+        renderDataPage(container, target, data);
+    } catch (error) {
+        if (container.dataset.requestId !== requestId) return;
+        const message = document.createElement("p");
+        message.className = "empty-state error-state";
+        message.textContent = error.message;
+        container.replaceChildren(message);
+    } finally {
+        if (container.dataset.requestId === requestId) container.removeAttribute("aria-busy");
+    }
+}
+
+function renderDataPage(container, target, data) {
+    const tableWrap = document.createElement("div");
+    tableWrap.className = "table-wrap dataset-scroll";
+    const table = document.createElement("table");
+    table.className = "dataset-table";
+    const head = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    const rowNumberHead = document.createElement("th");
+    rowNumberHead.scope = "col";
+    rowNumberHead.textContent = "ردیف";
+    headRow.append(rowNumberHead);
+    data.columns.forEach(column => {
+        const th = document.createElement("th");
+        th.scope = "col";
+        th.textContent = column;
+        if (column === target) {
+            th.className = "target-column";
+            th.title = "ستون هدف (y)";
+        }
+        headRow.append(th);
+    });
+    head.append(headRow);
+
+    const body = document.createElement("tbody");
+    data.rows.forEach((values, rowIndex) => {
+        const tr = document.createElement("tr");
+        const numberCell = document.createElement("td");
+        numberCell.className = "row-number";
+        numberCell.textContent = faNumber(data.start_row + rowIndex);
+        tr.append(numberCell);
+        values.forEach((value, columnIndex) => {
+            const td = document.createElement("td");
+            td.textContent = value === null ? "—" : String(value);
+            if (data.columns[columnIndex] === target) td.className = "target-column";
+            tr.append(td);
+        });
+        body.append(tr);
+    });
+    table.append(head, body);
+    tableWrap.append(table);
+
+    const pagination = document.createElement("nav");
+    pagination.className = "pagination";
+    pagination.setAttribute("aria-label", "صفحه‌بندی جدول داده‌ها");
+    const previous = createPageButton("صفحه قبل", data.page <= 1, () => {
+        loadDataPage(container, target, data.page - 1, data.per_page);
+    });
+    const status = document.createElement("span");
+    status.textContent = `صفحه ${faNumber(data.page)} از ${faNumber(data.total_pages)} — ${faNumber(data.total_rows)} ردیف`;
+    const next = createPageButton("صفحه بعد", data.page >= data.total_pages, () => {
+        loadDataPage(container, target, data.page + 1, data.per_page);
+    });
+    pagination.append(previous, status, next);
+    container.replaceChildren(tableWrap, pagination);
+}
+
+function createPageButton(label, disabled, handler) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.disabled = disabled;
+    button.addEventListener("click", handler);
+    return button;
 }
 
 function createStat(label, value) {
