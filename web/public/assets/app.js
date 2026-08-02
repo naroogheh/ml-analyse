@@ -293,20 +293,37 @@ function setupPredictionPanel(state) {
     document.querySelector("#predictionTargetLabel").textContent = state.target;
     document.querySelector("#predictionMessage").textContent = "";
     document.querySelector("#predictionResult").classList.add("hidden");
-    document.querySelector("#predictionProbabilities").classList.add("hidden");
-    document.querySelector("#predictionProbabilities").replaceChildren();
+    document.querySelector("#predictionResultList").replaceChildren();
+
+    if ($(predictionModel).hasClass("select2-hidden-accessible")) {
+        $(predictionModel).select2("destroy");
+    }
 
     predictionModel.replaceChildren(...trainedModels.map(name => {
-        const option = document.createElement("option");
-        option.value = name;
-        option.textContent = name === state.best_model ? `${name} (Best)` : name;
+        const option = new Option(
+            name === state.best_model ? `${name} (Best)` : name,
+            name,
+            true,
+            true
+        );
         return option;
     }));
-    predictionModel.value = trainedModels.includes(state.best_model) ? state.best_model : trainedModels[0];
+
+    $(predictionModel).select2({
+        width: "100%",
+        placeholder: "Select models",
+        closeOnSelect: false,
+        allowClear: true
+    });
 
     const fields = document.querySelector("#predictionFields");
     fields.replaceChildren(...schema.map(item => createPredictionField(item)));
     predictionPanel.classList.remove("hidden");
+}
+
+function selectedPredictionModels() {
+    const values = $(predictionModel).val();
+    return Array.isArray(values) ? values : [];
 }
 
 function createPredictionField(item) {
@@ -350,11 +367,19 @@ async function submitPrediction(event) {
     event.preventDefault();
     const message = document.querySelector("#predictionMessage");
     const resultBox = document.querySelector("#predictionResult");
+    const resultList = document.querySelector("#predictionResultList");
     message.textContent = "";
     resultBox.classList.add("hidden");
+    resultList.replaceChildren();
 
     if (!analysisSession?.job_id) {
         message.textContent = "Run analysis first to enable predictions.";
+        return;
+    }
+
+    const models = selectedPredictionModels();
+    if (!models.length) {
+        message.textContent = "Select at least one model.";
         return;
     }
 
@@ -378,12 +403,15 @@ async function submitPrediction(event) {
     predictButton.disabled = true;
     predictButton.querySelector("span").textContent = "Predicting...";
     try {
-        const payload = await postJson("predict", {
-            job_id: analysisSession.job_id,
-            model: predictionModel.value,
-            features
-        });
-        renderPredictionResult(payload);
+        const payloads = [];
+        for (const modelName of models) {
+            payloads.push(await postJson("predict", {
+                job_id: analysisSession.job_id,
+                model: modelName,
+                features
+            }));
+        }
+        renderPredictionResults(payloads, analysisSession.best_model);
         resultBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
     } catch (error) {
         message.textContent = error.message;
@@ -393,26 +421,49 @@ async function submitPrediction(event) {
     }
 }
 
-function renderPredictionResult(payload) {
-    document.querySelector("#predictionValue").textContent =
-        typeof payload.prediction === "number" ? formatNumber(payload.prediction) : String(payload.prediction);
+function renderPredictionResults(payloads, bestModel) {
+    const resultList = document.querySelector("#predictionResultList");
+    resultList.replaceChildren(...payloads.map(payload => {
+        const card = document.createElement("article");
+        card.className = "prediction-result-card";
+        if (payload.model === bestModel) card.classList.add("is-best");
 
-    const probabilities = document.querySelector("#predictionProbabilities");
-    probabilities.replaceChildren();
-    if (payload.probabilities && typeof payload.probabilities === "object") {
-        Object.entries(payload.probabilities).forEach(([label, score]) => {
-            const card = document.createElement("article");
-            const name = document.createElement("span");
-            name.textContent = label;
-            const value = document.createElement("strong");
-            value.textContent = `${formatNumber(Number(score) * 100)}%`;
-            card.append(name, value);
-            probabilities.append(card);
-        });
-        probabilities.classList.remove("hidden");
-    } else {
-        probabilities.classList.add("hidden");
-    }
+        const head = document.createElement("div");
+        head.className = "prediction-result-head";
+        const modelName = document.createElement("strong");
+        modelName.textContent = payload.model;
+        head.append(modelName);
+        if (payload.model === bestModel) {
+            const badge = document.createElement("span");
+            badge.textContent = "Best";
+            head.append(badge);
+        }
+
+        const value = document.createElement("div");
+        value.className = "prediction-result-value";
+        value.textContent = typeof payload.prediction === "number"
+            ? formatNumber(payload.prediction)
+            : String(payload.prediction);
+
+        card.append(head, value);
+
+        if (payload.probabilities && typeof payload.probabilities === "object") {
+            const probabilities = document.createElement("div");
+            probabilities.className = "prediction-probabilities";
+            Object.entries(payload.probabilities).forEach(([label, score]) => {
+                const item = document.createElement("article");
+                const name = document.createElement("span");
+                name.textContent = label;
+                const percent = document.createElement("strong");
+                percent.textContent = `${formatNumber(Number(score) * 100)}%`;
+                item.append(name, percent);
+                probabilities.append(item);
+            });
+            card.append(probabilities);
+        }
+
+        return card;
+    }));
 
     document.querySelector("#predictionResult").classList.remove("hidden");
 }

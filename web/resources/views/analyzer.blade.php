@@ -154,7 +154,7 @@
                 <div>
                     <span class="eyebrow">Step 4</span>
                     <h2>Prediction</h2>
-                    <p>Enter feature values and get a prediction from a trained model.</p>
+                    <p>Enter feature values and get predictions from one or more trained models.</p>
                 </div>
                 <div class="prediction-badge">
                     <small>Predicting</small>
@@ -164,8 +164,9 @@
 
             <div class="prediction-controls">
                 <div class="field">
-                    <label for="predictionModel">Model</label>
-                    <select id="predictionModel"></select>
+                    <label for="predictionModel">Models</label>
+                    <select id="predictionModel" multiple></select>
+                    <small>All trained models are selected by default.</small>
                 </div>
             </div>
 
@@ -180,9 +181,8 @@
             <p class="message" id="predictionMessage" role="alert" aria-live="polite"></p>
 
             <div class="prediction-result hidden" id="predictionResult">
-                <small>Predicted value</small>
-                <strong id="predictionValue">—</strong>
-                <div class="prediction-probabilities hidden" id="predictionProbabilities"></div>
+                <small>Predictions</small>
+                <div class="prediction-result-list" id="predictionResultList"></div>
             </div>
         </section>
     </main>

@@ -230,7 +230,8 @@ h2, h3 { margin: 0; }
 }
 .prediction-badge small { color: var(--muted); font-size: 11px; text-transform: uppercase; font-weight: 700; }
 .prediction-badge strong { color: #e67700; font-size: 16px; overflow-wrap: anywhere; }
-.prediction-controls { max-width: 360px; margin-bottom: 18px; }
+.prediction-controls { margin-bottom: 18px; }
+.prediction-controls .select2-container { width: 100% !important; }
 .prediction-form { display: grid; gap: 18px; }
 .prediction-fields {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
@@ -256,16 +257,29 @@ h2, h3 { margin: 0; }
 .predict-button svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .prediction-result {
     margin-top: 22px; padding: 22px; border-radius: 16px; background: #212529; color: white;
-    display: grid; gap: 8px;
+    display: grid; gap: 14px;
 }
-.prediction-result small {
+.prediction-result > small {
     color: #ffec99; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
 }
-.prediction-result > strong {
-    font-size: clamp(32px, 5vw, 48px); font-weight: 800; letter-spacing: -.04em; overflow-wrap: anywhere;
+.prediction-result-list { display: grid; gap: 12px; }
+.prediction-result-card {
+    padding: 16px; border-radius: 12px; background: rgba(255,255,255,.08);
+    display: grid; gap: 10px;
+}
+.prediction-result-card.is-best { outline: 1px solid rgba(255, 236, 153, .55); background: rgba(245, 159, 0, .16); }
+.prediction-result-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.prediction-result-head strong { font-size: 15px; }
+.prediction-result-head span {
+    color: #ffec99; font-size: 11px; font-weight: 700; text-transform: uppercase;
+}
+.prediction-result-value {
+    font-size: clamp(24px, 4vw, 36px); font-weight: 800; letter-spacing: -.03em; overflow-wrap: anywhere;
 }
 .prediction-probabilities {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-top: 8px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px;
 }
 .prediction-probabilities article {
     padding: 12px; border-radius: 10px; background: rgba(255,255,255,.08);
