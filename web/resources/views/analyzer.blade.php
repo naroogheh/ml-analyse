@@ -234,7 +234,23 @@
                 </div>
 
                 <div class="tabs-card">
-                    <div class="tabs-nav" id="resultsTabs" role="tablist" aria-label="Dataset and algorithm report"></div>
+                    <div class="tabs-nav-bar">
+                        <div class="tabs-nav" id="resultsTabs" role="tablist" aria-label="Dataset and algorithm report"></div>
+                        <div class="tabs-overflow hidden" id="tabsOverflow">
+                            <button
+                                class="tabs-more-button"
+                                id="tabsMoreButton"
+                                type="button"
+                                aria-haspopup="true"
+                                aria-expanded="false"
+                                aria-controls="tabsMoreMenu"
+                                aria-label="More algorithm tabs"
+                            >
+                                <span aria-hidden="true">⋯</span>
+                            </button>
+                            <div class="tabs-more-menu hidden" id="tabsMoreMenu" role="menu" aria-label="Hidden tabs"></div>
+                        </div>
+                    </div>
                     <div class="tabs-content" id="tabPanels"></div>
                 </div>
             </div>

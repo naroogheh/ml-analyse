@@ -43,6 +43,7 @@ initAlgorithmSelect();
 initDataSourceControls();
 initLearningModeControls();
 initCollapsiblePanels();
+initTabsOverflowControls();
 loadSklearnDatasets();
 
 ["dragenter", "dragover"].forEach(eventName => {
@@ -1004,6 +1005,7 @@ function initResultsShell(data, models = []) {
     const panels = document.querySelector("#tabPanels");
     tabs.replaceChildren();
     panels.replaceChildren();
+    closeTabsMoreMenu();
     addResultTab(tabs, panels, "Data overview", createOverviewPanel(data), true);
 
     models.forEach(model => {
@@ -1011,6 +1013,7 @@ function initResultsShell(data, models = []) {
         addResultTab(tabs, panels, model.name, panel, false, model.name);
         markModelTabStatus(model.name, "pending");
     });
+    layoutResultTabs();
 }
 
 function createPendingModelPanel(modelName) {
@@ -1026,7 +1029,7 @@ function createPendingModelPanel(modelName) {
 
 function findModelTab(modelName) {
     const tabs = document.querySelector("#resultsTabs");
-    return [...tabs.children].find(tab => tab.dataset.modelName === modelName) || null;
+    return [...tabs.querySelectorAll(".tab-button")].find(tab => tab.dataset.modelName === modelName) || null;
 }
 
 function findModelPanel(modelName) {
@@ -1050,6 +1053,7 @@ function markModelTabStatus(modelName, status) {
             panel.append(message);
         }
     }
+    layoutResultTabs();
 }
 
 function fillModelTabResult(data, result) {
@@ -1092,12 +1096,13 @@ function updateBestModel(data) {
 
 function refreshBestBadges(bestModel) {
     const tabs = document.querySelector("#resultsTabs");
-    [...tabs.children].forEach((tab, index) => {
+    [...tabs.querySelectorAll(".tab-button")].forEach((tab, index) => {
         if (index === 0) return;
         const baseName = tab.dataset.modelName;
         if (!baseName) return;
         tab.textContent = baseName === bestModel ? `${baseName} — Best` : baseName;
     });
+    layoutResultTabs();
 }
 
 function refreshComparisonTable(data) {
@@ -1134,18 +1139,27 @@ function addResultTab(tabList, panelList, title, content, selected = false, mode
     button.addEventListener("keydown", event => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
         event.preventDefault();
-        const count = tabList.children.length;
-        let nextIndex = index;
-        if (event.key === "Home") nextIndex = 0;
-        if (event.key === "End") nextIndex = count - 1;
-        if (event.key === "ArrowRight") nextIndex = (index + 1) % count;
-        if (event.key === "ArrowLeft") nextIndex = (index - 1 + count) % count;
+        const visible = visibleTabButtons(tabList);
+        if (!visible.length) return;
+        const currentPos = visible.indexOf(button);
+        let nextButton = button;
+        if (event.key === "Home") nextButton = visible[0];
+        if (event.key === "End") nextButton = visible[visible.length - 1];
+        if (event.key === "ArrowRight") nextButton = visible[(Math.max(currentPos, 0) + 1) % visible.length];
+        if (event.key === "ArrowLeft") {
+            nextButton = visible[(Math.max(currentPos, 0) - 1 + visible.length) % visible.length];
+        }
+        const nextIndex = [...tabList.children].indexOf(nextButton);
         selectTab(tabList, panelList, nextIndex);
-        tabList.children[nextIndex].focus();
+        nextButton.focus();
     });
 
     tabList.append(button);
     panelList.append(panel);
+}
+
+function visibleTabButtons(tabList) {
+    return [...tabList.querySelectorAll(".tab-button")].filter(tab => !tab.classList.contains("is-overflow-hidden"));
 }
 
 function selectTab(tabList, panelList, selectedIndex) {
@@ -1154,6 +1168,157 @@ function selectTab(tabList, panelList, selectedIndex) {
         tab.setAttribute("aria-selected", String(selected));
         tab.tabIndex = selected ? 0 : -1;
         panelList.children[index].hidden = !selected;
+    });
+    layoutResultTabs();
+    closeTabsMoreMenu();
+}
+
+function layoutResultTabs() {
+    const tabList = document.querySelector("#resultsTabs");
+    const overflow = document.querySelector("#tabsOverflow");
+    const moreButton = document.querySelector("#tabsMoreButton");
+    const moreMenu = document.querySelector("#tabsMoreMenu");
+    if (!tabList || !overflow || !moreButton || !moreMenu) return;
+
+    const tabs = [...tabList.querySelectorAll(".tab-button")];
+    if (!tabs.length) {
+        overflow.classList.add("hidden");
+        moreMenu.replaceChildren();
+        return;
+    }
+
+    tabs.forEach(tab => tab.classList.remove("is-overflow-hidden"));
+    overflow.classList.add("hidden");
+    moreMenu.replaceChildren();
+    closeTabsMoreMenu();
+
+    const selected = tabs.find(tab => tab.getAttribute("aria-selected") === "true") || tabs[0];
+    const gap = 4;
+    const moreReserve = 48;
+    const available = tabList.clientWidth;
+    if (available <= 0) {
+        requestAnimationFrame(() => {
+            if (document.querySelector("#resultsTabs")?.clientWidth > 0) layoutResultTabs();
+        });
+        return;
+    }
+
+    const widthOf = tab => Math.ceil(tab.getBoundingClientRect().width);
+    const visible = [tabs[0]];
+    let used = widthOf(tabs[0]);
+    const others = tabs.slice(1);
+    const selectedOther = selected === tabs[0] ? null : selected;
+
+    if (selectedOther) {
+        const selectedWidth = widthOf(selectedOther);
+        const roomForSelected = available - moreReserve - selectedWidth - gap;
+        for (const tab of others) {
+            if (tab === selectedOther) continue;
+            const width = widthOf(tab);
+            const nextUsed = used + gap + width;
+            if (nextUsed <= roomForSelected) {
+                visible.push(tab);
+                used = nextUsed;
+            }
+        }
+        visible.push(selectedOther);
+    } else {
+        for (let index = 0; index < others.length; index += 1) {
+            const tab = others[index];
+            const width = widthOf(tab);
+            const nextUsed = used + gap + width;
+            const remainingAfter = others.length - index - 1;
+            const limit = remainingAfter > 0 ? available - moreReserve : available;
+            if (nextUsed <= limit) {
+                visible.push(tab);
+                used = nextUsed;
+            }
+        }
+    }
+
+    const visibleSet = new Set(visible);
+    const hidden = tabs.filter(tab => !visibleSet.has(tab));
+    hidden.forEach(tab => tab.classList.add("is-overflow-hidden"));
+
+    if (!hidden.length) {
+        overflow.classList.add("hidden");
+        moreMenu.replaceChildren();
+        return;
+    }
+
+    overflow.classList.remove("hidden");
+    moreMenu.replaceChildren(...hidden.map(tab => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "tabs-more-item";
+        item.role = "menuitem";
+        item.setAttribute("aria-selected", tab.getAttribute("aria-selected") || "false");
+        ["is-pending", "is-running", "is-ready", "is-error"].forEach(name => {
+            if (tab.classList.contains(name)) item.classList.add(name);
+        });
+        const label = document.createElement("span");
+        label.textContent = tab.textContent;
+        item.append(label);
+        const status = tabStatusLabel(tab);
+        if (status) {
+            const badge = document.createElement("span");
+            badge.className = "tabs-more-status";
+            badge.textContent = status;
+            item.append(badge);
+        }
+        item.addEventListener("click", () => {
+            const index = tabs.indexOf(tab);
+            const panels = document.querySelector("#tabPanels");
+            selectTab(tabList, panels, index);
+            tab.focus();
+        });
+        return item;
+    }));
+}
+
+function tabStatusLabel(tab) {
+    if (tab.classList.contains("is-running")) return "Running";
+    if (tab.classList.contains("is-pending")) return "Waiting";
+    if (tab.classList.contains("is-error")) return "Error";
+    if (tab.classList.contains("is-ready")) return "Ready";
+    return "";
+}
+
+function closeTabsMoreMenu() {
+    const moreButton = document.querySelector("#tabsMoreButton");
+    const moreMenu = document.querySelector("#tabsMoreMenu");
+    if (!moreButton || !moreMenu) return;
+    moreMenu.classList.add("hidden");
+    moreButton.setAttribute("aria-expanded", "false");
+}
+
+function toggleTabsMoreMenu() {
+    const moreButton = document.querySelector("#tabsMoreButton");
+    const moreMenu = document.querySelector("#tabsMoreMenu");
+    if (!moreButton || !moreMenu || moreMenu.children.length === 0) return;
+    const open = moreMenu.classList.contains("hidden");
+    moreMenu.classList.toggle("hidden", !open);
+    moreButton.setAttribute("aria-expanded", String(open));
+}
+
+function initTabsOverflowControls() {
+    const moreButton = document.querySelector("#tabsMoreButton");
+    if (!moreButton || moreButton.dataset.ready === "1") return;
+    moreButton.dataset.ready = "1";
+    moreButton.addEventListener("click", event => {
+        event.stopPropagation();
+        toggleTabsMoreMenu();
+    });
+    document.addEventListener("click", event => {
+        const overflow = document.querySelector("#tabsOverflow");
+        if (!overflow || overflow.contains(event.target)) return;
+        closeTabsMoreMenu();
+    });
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape") closeTabsMoreMenu();
+    });
+    window.addEventListener("resize", () => {
+        layoutResultTabs();
     });
 }
 
