@@ -338,7 +338,9 @@ function fillModelTabResult(data, result) {
     panel.replaceChildren(createModelPanel(result, isClassification));
     markModelTabStatus(result.model, "ready");
     refreshComparisonTable(data);
-    selectTab(tabs, panels, [...tabs.children].indexOf(tab));
+    if (shouldRevealModelTab(tab)) {
+        selectTab(tabs, panels, [...tabs.children].indexOf(tab));
+    }
 }
 
 function fillModelTabError(modelName, errorMessage) {
@@ -353,7 +355,17 @@ function fillModelTabError(modelName, errorMessage) {
     message.textContent = errorMessage || "This model failed.";
     panel.replaceChildren(message);
     markModelTabStatus(modelName, "error");
-    selectTab(tabs, panels, [...tabs.children].indexOf(tab));
+    if (shouldRevealModelTab(tab)) {
+        selectTab(tabs, panels, [...tabs.children].indexOf(tab));
+    }
+}
+
+function shouldRevealModelTab(tab) {
+    const tabs = document.querySelector("#resultsTabs");
+    const selected = [...tabs.children].find(item => item.getAttribute("aria-selected") === "true");
+    if (!selected || selected === tab) return true;
+    if (selected === tabs.children[0]) return true;
+    return selected.classList.contains("is-pending") || selected.classList.contains("is-running");
 }
 
 function updateBestModel(data) {
