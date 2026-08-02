@@ -29,6 +29,70 @@ def test_health_endpoint(client):
     assert response.get_json() == {"status": "ok"}
 
 
+def test_datasets_lists_sklearn_builtins(client):
+    response = client.get("/datasets")
+    payload = response.get_json()
+
+    assert response.status_code == 200
+    ids = {item["id"] for item in payload["datasets"]}
+    assert {"iris", "wine", "breast_cancer", "diabetes", "digits", "california_housing"} <= ids
+
+
+def test_columns_from_sklearn_dataset(client):
+    response = client.post(
+        "/columns",
+        data={"dataset": "iris"},
+        content_type="multipart/form-data",
+    )
+    payload = response.get_json()
+
+    assert response.status_code == 200, payload
+    assert payload["rows"] == 150
+    assert payload["columns"][-1] == "target"
+    assert "sepal length (cm)" in payload["columns"]
+
+
+def test_progressive_analysis_from_sklearn_dataset(client):
+    start_response = client.post(
+        "/analyze/start",
+        data={
+            "dataset": "iris",
+            "target": "target",
+            "models": '["Logistic Regression"]',
+        },
+        content_type="multipart/form-data",
+    )
+    start = start_response.get_json()
+    assert start_response.status_code == 200, start
+    assert start["problem_type"] == "classification"
+    assert start["job_id"]
+    assert start["models"][0]["name"] == "Logistic Regression"
+
+    run_response = client.post(
+        "/analyze/run",
+        data={"job_id": start["job_id"], "model": "Logistic Regression"},
+        content_type="multipart/form-data",
+    )
+    payload = run_response.get_json()
+    assert run_response.status_code == 200, payload
+    assert payload["result"]["model"] == "Logistic Regression"
+    assert 0 <= payload["result"]["f1"] <= 1
+
+
+def test_columns_rejects_file_and_dataset_together(client):
+    response = client.post(
+        "/columns",
+        data={
+            "dataset": "iris",
+            "file": sample_upload("house_prices.csv"),
+        },
+        content_type="multipart/form-data",
+    )
+    payload = response.get_json()
+    assert response.status_code == 400
+    assert "either" in payload["error"].lower()
+
+
 def test_columns_returns_dataset_metadata(client):
     response = client.post(
         "/columns",

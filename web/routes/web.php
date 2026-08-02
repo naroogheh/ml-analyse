@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [AnalyzerController::class, 'index'])->name('analyzer.index');
 
 Route::prefix('api')->group(function (): void {
+    Route::get('/datasets', [AnalyzerController::class, 'datasets'])->name('api.datasets');
     Route::post('/columns', [AnalyzerController::class, 'columns'])->name('api.columns');
     Route::post('/data', [AnalyzerController::class, 'data'])->name('api.data');
     Route::post('/models', [AnalyzerController::class, 'models'])->name('api.models');

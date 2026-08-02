@@ -1,5 +1,10 @@
 const fileInput = document.querySelector("#dataFile");
 const dropZone = document.querySelector("#dropZone");
+const fileSourcePanel = document.querySelector("#fileSourcePanel");
+const datasetSourcePanel = document.querySelector("#datasetSourcePanel");
+const sourceFileButton = document.querySelector("#sourceFileButton");
+const sourceDatasetButton = document.querySelector("#sourceDatasetButton");
+const sklearnDataset = document.querySelector("#sklearnDataset");
 const uploadPanel = document.querySelector("#uploadPanel");
 const configPanel = document.querySelector("#configPanel");
 const resultsPanel = document.querySelector("#resultsPanel");
@@ -18,6 +23,9 @@ const targetColumn = document.querySelector("#targetColumn");
 const algorithmSelect = document.querySelector("#algorithmSelect");
 const analyzeButton = document.querySelector("#analyzeButton");
 let selectedFile = null;
+let selectedDataset = null;
+let selectedDatasetMeta = null;
+let dataSourceMode = "file";
 let modelsRequestId = 0;
 let analysisSession = null;
 let predictionReady = false;
@@ -27,6 +35,8 @@ const formatNumber = (value) => new Intl.NumberFormat("en-US", {
 }).format(value);
 
 initAlgorithmSelect();
+initDataSourceControls();
+loadSklearnDatasets();
 
 ["dragenter", "dragover"].forEach(eventName => {
     dropZone.addEventListener(eventName, event => {
@@ -54,6 +64,10 @@ fileInput.addEventListener("change", () => {
     if (fileInput.files[0]) inspectFile(fileInput.files[0]);
 });
 
+sklearnDataset.addEventListener("change", () => {
+    if (sklearnDataset.value) inspectDataset(sklearnDataset.value);
+});
+
 targetColumn.addEventListener("change", () => {
     document.querySelector("#featureCount").textContent = formatNumber(Math.max(0, targetColumn.options.length - 1));
     loadAlgorithmsForTarget();
@@ -64,6 +78,90 @@ editSetupButton.addEventListener("click", showSetupWorkspace);
 openPredictionButton.addEventListener("click", openPredictionWorkspace);
 closePredictionButton.addEventListener("click", closePredictionWorkspace);
 predictionForm.addEventListener("submit", submitPrediction);
+
+function initDataSourceControls() {
+    sourceFileButton.addEventListener("click", () => switchToFileSource());
+    sourceDatasetButton.addEventListener("click", () => switchToDatasetSource());
+}
+
+function applySourceModeUi(mode) {
+    dataSourceMode = mode;
+    const isFile = mode === "file";
+    sourceFileButton.classList.toggle("active", isFile);
+    sourceDatasetButton.classList.toggle("active", !isFile);
+    sourceFileButton.setAttribute("aria-selected", String(isFile));
+    sourceDatasetButton.setAttribute("aria-selected", String(!isFile));
+    fileSourcePanel.classList.toggle("hidden", !isFile);
+    datasetSourcePanel.classList.toggle("hidden", isFile);
+}
+
+function switchToFileSource() {
+    applySourceModeUi("file");
+    document.querySelector("#uploadMessage").textContent = "";
+    selectedDataset = null;
+    selectedDatasetMeta = null;
+    sklearnDataset.value = "";
+    if (!selectedFile) {
+        configPanel.classList.add("hidden");
+        clearAlgorithmSelect();
+        return;
+    }
+    syncAnalyzeButtonState();
+}
+
+function switchToDatasetSource() {
+    applySourceModeUi("dataset");
+    document.querySelector("#uploadMessage").textContent = "";
+    selectedFile = null;
+    fileInput.value = "";
+    document.querySelector("#dropTitle").textContent = "Drop a file here or click to browse";
+    document.querySelector("#dropSubtitle").textContent = "XLSX, XLS, and CSV formats";
+    if (!selectedDataset) {
+        configPanel.classList.add("hidden");
+        clearAlgorithmSelect();
+        return;
+    }
+    syncAnalyzeButtonState();
+}
+
+function hasDataSource() {
+    return Boolean(selectedFile || selectedDataset);
+}
+
+function currentSourceLabel() {
+    if (selectedDatasetMeta?.name) return selectedDatasetMeta.name;
+    if (selectedDataset) return selectedDataset;
+    if (selectedFile?.name) return selectedFile.name;
+    return "Dataset";
+}
+
+async function loadSklearnDatasets() {
+    const message = document.querySelector("#uploadMessage");
+    try {
+        const response = await fetch(apiUrl("datasets"), {
+            headers: {
+                "Accept": "application/json",
+                "X-Requested-With": "XMLHttpRequest"
+            }
+        });
+        const data = await response.json();
+        if (!response.ok || data.error) {
+            throw new Error(data.error || "Unable to load built-in datasets.");
+        }
+        const datasets = data.datasets || [];
+        sklearnDataset.replaceChildren(new Option("Select a dataset", ""));
+        datasets.forEach(item => {
+            const option = new Option(
+                `${item.name} · ${item.problem_type} · ${formatNumber(item.n_samples)} rows`,
+                item.id
+            );
+            option.dataset.meta = JSON.stringify(item);
+            sklearnDataset.append(option);
+        });
+    } catch (error) {
+        message.textContent = error.message;
+    }
+}
 
 function initAlgorithmSelect() {
     $(algorithmSelect).select2({
@@ -82,7 +180,7 @@ function selectedAlgorithms() {
 }
 
 function syncAnalyzeButtonState() {
-    analyzeButton.disabled = !selectedFile || !targetColumn.value || selectedAlgorithms().length === 0;
+    analyzeButton.disabled = !hasDataSource() || !targetColumn.value || selectedAlgorithms().length === 0;
 }
 
 function clearAlgorithmSelect() {
@@ -93,7 +191,7 @@ function clearAlgorithmSelect() {
 }
 
 async function loadAlgorithmsForTarget() {
-    if (!selectedFile || !targetColumn.value) {
+    if (!hasDataSource() || !targetColumn.value) {
         clearAlgorithmSelect();
         return;
     }
@@ -105,7 +203,7 @@ async function loadAlgorithmsForTarget() {
     analyzeButton.disabled = true;
 
     try {
-        const data = await postFile("models", targetColumn.value);
+        const data = await postDataSource("models", targetColumn.value);
         if (requestId !== modelsRequestId) return;
 
         const names = (data.models || []).map(item => item.name);
@@ -141,7 +239,48 @@ async function inspectFile(file) {
         return;
     }
 
+    applySourceModeUi("file");
     selectedFile = file;
+    selectedDataset = null;
+    selectedDatasetMeta = null;
+    sklearnDataset.value = "";
+    await inspectSource({
+        label: file.name,
+        subtitle: formatBytes(file.size),
+        badge: file.name,
+        busyLabel: "Reading columns..."
+    });
+}
+
+async function inspectDataset(datasetId) {
+    const message = document.querySelector("#uploadMessage");
+    message.textContent = "";
+    const option = [...sklearnDataset.options].find(item => item.value === datasetId);
+    let meta = null;
+    try {
+        meta = option?.dataset.meta ? JSON.parse(option.dataset.meta) : null;
+    } catch {
+        meta = null;
+    }
+
+    applySourceModeUi("dataset");
+    selectedFile = null;
+    fileInput.value = "";
+    selectedDataset = datasetId;
+    selectedDatasetMeta = meta;
+    await inspectSource({
+        label: meta?.name || datasetId,
+        subtitle: meta
+            ? `${meta.problem_type} · ${formatNumber(meta.n_samples)} rows · ${formatNumber(meta.n_features)} features`
+            : "Built-in scikit-learn dataset",
+        badge: meta?.name || datasetId,
+        busyLabel: "Loading dataset...",
+        preferredTarget: meta?.default_target || "target"
+    });
+}
+
+async function inspectSource({ label, subtitle, badge, busyLabel, preferredTarget = "" }) {
+    const message = document.querySelector("#uploadMessage");
     analysisSession = null;
     predictionReady = false;
     clearAlgorithmSelect();
@@ -152,18 +291,24 @@ async function inspectFile(file) {
     setupIntro.classList.remove("hidden");
     runSummary.classList.add("hidden");
     document.querySelector("#main").classList.remove("results-focus");
-    setBusy(true, "Reading columns...");
+    setBusy(true, busyLabel);
     try {
-        const data = await postFile("columns");
+        const data = await postDataSource("columns");
         targetColumn.replaceChildren(...data.columns.map(column => {
             const option = document.createElement("option");
             option.value = column;
             option.textContent = column;
             return option;
         }));
-        document.querySelector("#dropTitle").textContent = file.name;
-        document.querySelector("#dropSubtitle").textContent = formatBytes(file.size);
-        document.querySelector("#fileBadge").textContent = file.name;
+        if (preferredTarget && data.columns.includes(preferredTarget)) {
+            targetColumn.value = preferredTarget;
+        } else if (data.columns.length) {
+            targetColumn.value = data.columns[data.columns.length - 1];
+        }
+        document.querySelector("#dropTitle").textContent = label;
+        document.querySelector("#dropSubtitle").textContent = subtitle;
+        document.querySelector("#fileBadge").textContent = badge;
+        document.querySelector("#sklearnDatasetHint").textContent = subtitle;
         document.querySelector("#rowCount").textContent = formatNumber(data.rows);
         document.querySelector("#columnCount").textContent = formatNumber(data.columns.length);
         document.querySelector("#featureCount").textContent = formatNumber(Math.max(0, data.columns.length - 1));
@@ -173,6 +318,12 @@ async function inspectFile(file) {
         await loadAlgorithmsForTarget();
     } catch (error) {
         message.textContent = error.message;
+        if (dataSourceMode === "dataset") {
+            selectedDataset = null;
+            selectedDatasetMeta = null;
+        } else {
+            selectedFile = null;
+        }
     } finally {
         setBusy(false);
         syncAnalyzeButtonState();
@@ -180,7 +331,7 @@ async function inspectFile(file) {
 }
 
 async function analyze() {
-    if (!selectedFile || !targetColumn.value) return;
+    if (!hasDataSource() || !targetColumn.value) return;
     const algorithms = selectedAlgorithms();
     if (!algorithms.length) {
         document.querySelector("#analyzeMessage").textContent = "Select at least one algorithm to run.";
@@ -195,15 +346,18 @@ async function analyze() {
     analyzeButton.querySelector("span").textContent = "Training models...";
     document.querySelector("#serviceStatus").innerHTML = "<i aria-hidden=\"true\"></i> Processing";
     enterResultsFocus({
-        title: selectedFile.name,
+        title: currentSourceLabel(),
         meta: `${algorithms.length} algorithm${algorithms.length === 1 ? "" : "s"} · target: ${targetColumn.value}`
     });
     setProcessingProgress(5, "Preparing data");
 
     try {
-        const start = await postFileWithProgress("analyze/start", targetColumn.value, {
+        const start = await postDataSourceWithProgress("analyze/start", targetColumn.value, {
             onUpload: ratio => {
-                setProcessingProgress(Math.round(5 + ratio * 10), "Uploading and reading data");
+                setProcessingProgress(
+                    Math.round(5 + ratio * 10),
+                    selectedDataset ? "Loading dataset" : "Uploading and reading data"
+                );
             },
             onProcessing: () => setProcessingProgress(15, "Preprocessing data")
         }, { models: algorithms });
@@ -311,6 +465,11 @@ function preparePredictionWorkspace(state) {
     document.querySelector("#predictionMessage").textContent = "";
     document.querySelector("#predictionResult").classList.add("hidden");
     document.querySelector("#predictionResultList").replaceChildren();
+    document.querySelector("#predictionResultMeta").replaceChildren();
+    document.querySelector("#predictionInputSummary").replaceChildren();
+    document.querySelector("#predictionResultFootnote").textContent = "";
+    document.querySelector("#predictionResultSummary").textContent =
+        "Each row is the predicted target value for the feature inputs you entered.";
 
     if ($(predictionModel).hasClass("select2-hidden-accessible")) {
         $(predictionModel).select2("destroy");
@@ -405,6 +564,9 @@ async function submitPrediction(event) {
     message.textContent = "";
     resultBox.classList.add("hidden");
     resultList.replaceChildren();
+    document.querySelector("#predictionResultMeta").replaceChildren();
+    document.querySelector("#predictionInputSummary").replaceChildren();
+    document.querySelector("#predictionResultFootnote").textContent = "";
 
     if (!analysisSession?.job_id) {
         message.textContent = "Run analysis first to enable predictions.";
@@ -457,49 +619,118 @@ async function submitPrediction(event) {
 
 function renderPredictionResults(payloads, bestModel) {
     const resultList = document.querySelector("#predictionResultList");
-    resultList.replaceChildren(...payloads.map(payload => {
-        const card = document.createElement("article");
-        card.className = "prediction-result-card";
-        if (payload.model === bestModel) card.classList.add("is-best");
+    const sample = payloads[0] || {};
+    const problemType = sample.problem_type || analysisSession?.problem_type || "unknown";
+    const target = sample.target || analysisSession?.target || "target";
+    const isClassification = problemType === "classification";
+    const features = sample.features || {};
 
-        const head = document.createElement("div");
-        head.className = "prediction-result-head";
-        const modelName = document.createElement("strong");
-        modelName.textContent = payload.model;
-        head.append(modelName);
+    document.querySelector("#predictionResultSummary").textContent = isClassification
+        ? `Predicted class for “${target}” across ${formatNumber(payloads.length)} selected model(s). Compare values and confidence side by side.`
+        : `Predicted numeric value for “${target}” across ${formatNumber(payloads.length)} selected model(s). Use the table to compare model outputs.`;
+
+    const meta = document.querySelector("#predictionResultMeta");
+    meta.replaceChildren(
+        createMetaChip("Target", target),
+        createMetaChip("Type", isClassification ? "Classification" : "Regression"),
+        createMetaChip("Models", String(payloads.length))
+    );
+
+    const inputSummary = document.querySelector("#predictionInputSummary");
+    inputSummary.replaceChildren();
+    const inputTitle = document.createElement("h4");
+    inputTitle.textContent = "Input features used";
+    const inputText = document.createElement("p");
+    const featureEntries = Object.entries(features);
+    inputText.textContent = featureEntries.length
+        ? featureEntries.map(([name, value]) => `${name}: ${formatPredictionCell(value)}`).join(" · ")
+        : "No feature snapshot was returned with this prediction.";
+    inputSummary.append(inputTitle, inputText);
+
+    resultList.replaceChildren(...payloads.map(payload => {
+        const row = document.createElement("tr");
+        if (payload.model === bestModel) row.className = "is-best";
+
+        const modelCell = document.createElement("td");
+        modelCell.append(document.createTextNode(payload.model));
         if (payload.model === bestModel) {
             const badge = document.createElement("span");
+            badge.className = "prediction-best-label";
             badge.textContent = "Best";
-            head.append(badge);
+            modelCell.append(badge);
         }
 
-        const value = document.createElement("div");
-        value.className = "prediction-result-value";
-        value.textContent = typeof payload.prediction === "number"
-            ? formatNumber(payload.prediction)
-            : String(payload.prediction);
+        const predictionCell = document.createElement("td");
+        const predictionValue = document.createElement("div");
+        predictionValue.className = "predicted-value";
+        predictionValue.textContent = formatPredictionCell(payload.prediction);
+        predictionCell.append(predictionValue);
 
-        card.append(head, value);
+        const confidenceCell = document.createElement("td");
+        confidenceCell.className = "confidence-cell";
+        confidenceCell.textContent = formatConfidenceCell(payload, isClassification);
 
-        if (payload.probabilities && typeof payload.probabilities === "object") {
-            const probabilities = document.createElement("div");
-            probabilities.className = "prediction-probabilities";
-            Object.entries(payload.probabilities).forEach(([label, score]) => {
-                const item = document.createElement("article");
-                const name = document.createElement("span");
-                name.textContent = label;
-                const percent = document.createElement("strong");
-                percent.textContent = `${formatNumber(Number(score) * 100)}%`;
-                item.append(name, percent);
-                probabilities.append(item);
-            });
-            card.append(probabilities);
-        }
+        const notesCell = document.createElement("td");
+        notesCell.className = "notes-cell";
+        notesCell.textContent = buildPredictionNote(payload, bestModel, isClassification);
 
-        return card;
+        row.append(modelCell, predictionCell, confidenceCell, notesCell);
+        return row;
     }));
 
+    const uniquePredictions = new Set(payloads.map(item => String(item.prediction)));
+    const footnote = document.querySelector("#predictionResultFootnote");
+    if (payloads.length === 1) {
+        footnote.textContent = "Only one model was scored. Select more models above to compare predictions in this table.";
+    } else if (uniquePredictions.size === 1) {
+        footnote.textContent = `All selected models agree on the same predicted ${isClassification ? "class" : "value"} for this input.`;
+    } else {
+        footnote.textContent = `Models disagree on ${formatNumber(uniquePredictions.size)} different predicted ${isClassification ? "classes" : "values"}. Prefer the Best-marked model unless domain knowledge suggests otherwise.`;
+    }
+
     document.querySelector("#predictionResult").classList.remove("hidden");
+}
+
+function createMetaChip(label, value) {
+    const chip = document.createElement("span");
+    chip.textContent = `${label}: ${value}`;
+    return chip;
+}
+
+function formatPredictionCell(value) {
+    if (typeof value === "number") return formatNumber(value);
+    if (value == null) return "—";
+    return String(value);
+}
+
+function formatConfidenceCell(payload, isClassification) {
+    if (!isClassification || !payload.probabilities || typeof payload.probabilities !== "object") {
+        return isClassification ? "Probability unavailable" : "Not applicable for regression";
+    }
+
+    const ranked = Object.entries(payload.probabilities)
+        .map(([label, score]) => [label, Number(score)])
+        .sort((left, right) => right[1] - left[1]);
+    if (!ranked.length) return "Probability unavailable";
+
+    const [topLabel, topScore] = ranked[0];
+    const extras = ranked.slice(1, 3)
+        .map(([label, score]) => `${label} ${formatNumber(score * 100)}%`)
+        .join(", ");
+    return extras
+        ? `${topLabel}: ${formatNumber(topScore * 100)}% (also ${extras})`
+        : `${topLabel}: ${formatNumber(topScore * 100)}%`;
+}
+
+function buildPredictionNote(payload, bestModel, isClassification) {
+    if (payload.model === bestModel) {
+        return isClassification
+            ? "Marked Best from the analysis ranking (highest F1)."
+            : "Marked Best from the analysis ranking (highest R²).";
+    }
+    return isClassification
+        ? "Trained model score for the submitted feature row."
+        : "Numeric estimate for the submitted feature row.";
 }
 
 async function postJson(action, payload) {
@@ -535,9 +766,15 @@ function apiUrl(action) {
     return `/api/${action.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-async function postFile(action, target = "", fields = {}) {
+async function postDataSource(action, target = "", fields = {}) {
     const body = new FormData();
-    body.append("file", selectedFile);
+    if (selectedDataset) {
+        body.append("dataset", selectedDataset);
+    } else if (selectedFile) {
+        body.append("file", selectedFile);
+    } else {
+        throw new Error("Upload a data file or choose a built-in dataset.");
+    }
     if (target) body.append("target", target);
     appendFormFields(body, fields);
 
@@ -560,10 +797,17 @@ async function postFile(action, target = "", fields = {}) {
     return data;
 }
 
-function postFileWithProgress(action, target, callbacks = {}, fields = {}) {
+function postDataSourceWithProgress(action, target, callbacks = {}, fields = {}) {
     return new Promise((resolve, reject) => {
         const body = new FormData();
-        body.append("file", selectedFile);
+        if (selectedDataset) {
+            body.append("dataset", selectedDataset);
+        } else if (selectedFile) {
+            body.append("file", selectedFile);
+        } else {
+            reject(new Error("Upload a data file or choose a built-in dataset."));
+            return;
+        }
         body.append("target", target);
         appendFormFields(body, fields);
 
@@ -572,8 +816,8 @@ function postFileWithProgress(action, target, callbacks = {}, fields = {}) {
         xhr.timeout = 190000;
         xhr.responseType = "json";
         xhr.setRequestHeader("X-CSRF-TOKEN", csrfToken());
-        xhr.setRequestHeader("Accept", "application/json");
         xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+        xhr.setRequestHeader("Accept", "application/json");
 
         xhr.upload.addEventListener("progress", event => {
             if (event.lengthComputable) callbacks.onUpload?.(event.loaded / event.total);
@@ -595,6 +839,14 @@ function postFileWithProgress(action, target, callbacks = {}, fields = {}) {
         xhr.addEventListener("error", () => reject(new Error("Could not connect to the processing service.")));
         xhr.send(body);
     });
+}
+
+async function postFile(action, target = "", fields = {}) {
+    return postDataSource(action, target, fields);
+}
+
+function postFileWithProgress(action, target, callbacks = {}, fields = {}) {
+    return postDataSourceWithProgress(action, target, callbacks, fields);
 }
 
 function appendFormFields(body, fields = {}) {

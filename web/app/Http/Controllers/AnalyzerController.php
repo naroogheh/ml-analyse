@@ -23,15 +23,24 @@ class AnalyzerController extends Controller
         return view('analyzer');
     }
 
+    public function datasets(): JsonResponse
+    {
+        return $this->proxy(fn () => $this->mlClient->datasets());
+    }
+
     public function columns(InspectDataRequest $request): JsonResponse
     {
-        return $this->proxy(fn () => $this->mlClient->columns($request->file('file')));
+        return $this->proxy(fn () => $this->mlClient->columns(
+            $request->file('file'),
+            $this->datasetId($request),
+        ));
     }
 
     public function data(InspectDataRequest $request): JsonResponse
     {
         return $this->proxy(fn () => $this->mlClient->data(
             $request->file('file'),
+            $this->datasetId($request),
             (int) $request->input('page', 1),
             (int) $request->input('per_page', 10),
         ));
@@ -41,6 +50,7 @@ class AnalyzerController extends Controller
     {
         return $this->proxy(fn () => $this->mlClient->analyze(
             $request->file('file'),
+            $this->datasetId($request),
             trim((string) $request->input('target')),
             $request->selectedModels(),
         ));
@@ -50,6 +60,7 @@ class AnalyzerController extends Controller
     {
         return $this->proxy(fn () => $this->mlClient->models(
             $request->file('file'),
+            $this->datasetId($request),
             trim((string) $request->input('target')),
         ));
     }
@@ -58,6 +69,7 @@ class AnalyzerController extends Controller
     {
         return $this->proxy(fn () => $this->mlClient->analyzeStart(
             $request->file('file'),
+            $this->datasetId($request),
             trim((string) $request->input('target')),
             $request->selectedModels(),
         ));
@@ -78,6 +90,13 @@ class AnalyzerController extends Controller
             trim((string) $request->input('model')),
             $request->input('features', []),
         ));
+    }
+
+    private function datasetId(InspectDataRequest|AnalyzeDataRequest $request): ?string
+    {
+        $dataset = trim((string) $request->input('dataset', ''));
+
+        return $dataset === '' ? null : $dataset;
     }
 
     /**

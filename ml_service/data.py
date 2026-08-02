@@ -11,14 +11,27 @@ import pandas as pd
 from flask import request
 
 from ml_service.config import ALLOWED_EXTENSIONS, MAX_ROWS
+from ml_service.datasets import load_sklearn_dataset
 from ml_service.errors import ApiError
 from ml_service.utils import rounded
+
+
+def resolve_frame() -> pd.DataFrame:
+    dataset = (request.form.get("dataset") or "").strip()
+    upload = request.files.get("file")
+    has_file = upload is not None and bool(upload.filename)
+
+    if dataset and has_file:
+        raise ApiError("Provide either a data file or a built-in dataset, not both.", 400)
+    if dataset:
+        return load_sklearn_dataset(dataset)
+    return read_uploaded_frame()
 
 
 def read_uploaded_frame() -> pd.DataFrame:
     upload = request.files.get("file")
     if upload is None or not upload.filename:
-        raise ApiError("No data file was received.", 400)
+        raise ApiError("No data file was received. Upload a file or choose a built-in dataset.", 400)
 
     extension = Path(upload.filename).suffix.lower()
     if extension not in ALLOWED_EXTENSIONS:

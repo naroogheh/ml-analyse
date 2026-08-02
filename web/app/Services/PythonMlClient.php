@@ -10,34 +10,65 @@ use RuntimeException;
 
 class PythonMlClient
 {
-    public function columns(UploadedFile $file): array
+    public function datasets(): array
     {
-        return $this->post('/columns', $file);
+        $baseUrl = config('ml.python_api');
+
+        try {
+            $response = Http::timeout((int) config('ml.timeout'))
+                ->connectTimeout((int) config('ml.connect_timeout'))
+                ->acceptJson()
+                ->get($baseUrl.'/datasets');
+        } catch (ConnectionException) {
+            throw new RuntimeException(
+                'Could not connect to the Python service. Make sure ml_service is running.',
+                503
+            );
+        }
+
+        return $this->decode($response);
     }
 
-    public function data(UploadedFile $file, int $page, int $perPage): array
+    public function columns(?UploadedFile $file = null, ?string $dataset = null): array
     {
-        return $this->post('/data', $file, [
+        return $this->postSource('/columns', $file, $dataset);
+    }
+
+    public function data(
+        ?UploadedFile $file = null,
+        ?string $dataset = null,
+        int $page = 1,
+        int $perPage = 10,
+    ): array {
+        return $this->postSource('/data', $file, $dataset, [
             'page' => (string) $page,
             'per_page' => (string) $perPage,
         ]);
     }
 
-    public function analyze(UploadedFile $file, string $target, ?array $models = null): array
-    {
-        return $this->post('/analyze', $file, $this->analysisFields($target, $models));
+    public function analyze(
+        ?UploadedFile $file = null,
+        ?string $dataset = null,
+        string $target = '',
+        ?array $models = null,
+    ): array {
+        return $this->postSource('/analyze', $file, $dataset, $this->analysisFields($target, $models));
     }
 
-    public function models(UploadedFile $file, string $target): array
+    public function models(?UploadedFile $file = null, ?string $dataset = null, string $target = ''): array
     {
-        return $this->post('/models', $file, [
+        return $this->postSource('/models', $file, $dataset, [
             'target' => $target,
         ]);
     }
 
-    public function analyzeStart(UploadedFile $file, string $target, ?array $models = null): array
-    {
-        return $this->post('/analyze/start', $file, $this->analysisFields($target, $models));
+    public function analyzeStart(
+        ?UploadedFile $file = null,
+        ?string $dataset = null,
+        string $target = '',
+        ?array $models = null,
+    ): array {
+        return $this->postSource('/analyze/start', $file, $dataset, $this->analysisFields($target, $models));
     }
 
     /**
@@ -88,6 +119,30 @@ class PythonMlClient
         }
 
         return $this->decode($response);
+    }
+
+    /**
+     * @param  array<string, string>  $fields
+     * @return array<string, mixed>
+     */
+    private function postSource(
+        string $endpoint,
+        ?UploadedFile $file,
+        ?string $dataset,
+        array $fields = [],
+    ): array {
+        $dataset = is_string($dataset) ? trim($dataset) : '';
+        if ($dataset !== '') {
+            $fields['dataset'] = $dataset;
+
+            return $this->postFields($endpoint, $fields);
+        }
+
+        if ($file === null) {
+            throw new RuntimeException('No data file was received. Upload a file or choose a built-in dataset.', 400);
+        }
+
+        return $this->post($endpoint, $file, $fields);
     }
 
     /**

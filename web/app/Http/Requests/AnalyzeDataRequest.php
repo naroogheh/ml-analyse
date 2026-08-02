@@ -21,7 +21,8 @@ class AnalyzeDataRequest extends ApiFormRequest
         $maxKilobytes = (int) (config('ml.max_file_size') / 1024);
 
         return [
-            'file' => ['required', 'file', 'max:'.$maxKilobytes],
+            'file' => ['required_without:dataset', 'nullable', 'file', 'max:'.$maxKilobytes],
+            'dataset' => ['required_without:file', 'nullable', 'string', 'max:64'],
             'target' => ['required', 'string'],
             'models' => ['sometimes', 'array'],
             'models.*' => ['string'],
@@ -34,9 +35,10 @@ class AnalyzeDataRequest extends ApiFormRequest
     public function messages(): array
     {
         return [
-            'file.required' => 'No data file was received.',
+            'file.required_without' => 'Upload a data file or choose a built-in dataset.',
             'file.file' => 'The data file is invalid.',
             'file.max' => 'File size exceeds 20 MB.',
+            'dataset.required_without' => 'Upload a data file or choose a built-in dataset.',
             'target.required' => 'Target column was not selected.',
             'models.array' => 'Selected models list is invalid.',
         ];
@@ -63,6 +65,12 @@ class AnalyzeDataRequest extends ApiFormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
+            if ($this->filled('dataset') && $this->hasFile('file')) {
+                $validator->errors()->add('dataset', 'Provide either a data file or a built-in dataset, not both.');
+
+                return;
+            }
+
             if ($validator->errors()->isNotEmpty() || ! $this->hasFile('file')) {
                 return;
             }

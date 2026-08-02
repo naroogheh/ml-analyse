@@ -47,19 +47,41 @@
                 <div class="panel-heading">
                     <div>
                         <span class="section-number">01</span>
-                        <h2>Data file</h2>
+                        <h2>Data source</h2>
                     </div>
-                    <span class="hint">Max 20 MB</span>
+                    <span class="hint">File or sklearn dataset</span>
                 </div>
 
-                <label class="drop-zone" id="dropZone" for="dataFile">
-                    <input id="dataFile" type="file" accept=".xlsx,.xls,.csv" required>
-                    <span class="upload-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5h14v-5"/></svg>
-                    </span>
-                    <strong id="dropTitle">Drop a file here or click to browse</strong>
-                    <small id="dropSubtitle">XLSX, XLS, and CSV formats</small>
-                </label>
+                <div class="source-toggle" role="tablist" aria-label="Data source">
+                    <button class="source-option active" type="button" id="sourceFileButton" data-source="file" role="tab" aria-selected="true">
+                        Upload file
+                    </button>
+                    <button class="source-option" type="button" id="sourceDatasetButton" data-source="dataset" role="tab" aria-selected="false">
+                        Sklearn datasets
+                    </button>
+                </div>
+
+                <div id="fileSourcePanel">
+                    <label class="drop-zone" id="dropZone" for="dataFile">
+                        <input id="dataFile" type="file" accept=".xlsx,.xls,.csv">
+                        <span class="upload-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5h14v-5"/></svg>
+                        </span>
+                        <strong id="dropTitle">Drop a file here or click to browse</strong>
+                        <small id="dropSubtitle">XLSX, XLS, and CSV formats</small>
+                    </label>
+                </div>
+
+                <div class="dataset-source hidden" id="datasetSourcePanel">
+                    <div class="field">
+                        <label for="sklearnDataset">Built-in dataset</label>
+                        <select id="sklearnDataset">
+                            <option value="">Select a dataset</option>
+                        </select>
+                        <small id="sklearnDatasetHint">No upload needed. Datasets ship with scikit-learn.</small>
+                    </div>
+                </div>
+
                 <p class="message" id="uploadMessage" role="alert" aria-live="polite"></p>
             </section>
 
@@ -198,8 +220,31 @@
             <p class="message" id="predictionMessage" role="alert" aria-live="polite"></p>
 
             <div class="prediction-result hidden" id="predictionResult">
-                <small>Predictions</small>
-                <div class="prediction-result-list" id="predictionResultList"></div>
+                <div class="prediction-result-header">
+                    <div>
+                        <small>Predictions</small>
+                        <h3>Model comparison</h3>
+                        <p id="predictionResultSummary">
+                            Each row is the predicted target value for the feature inputs you entered.
+                        </p>
+                    </div>
+                    <div class="prediction-result-meta" id="predictionResultMeta"></div>
+                </div>
+                <div class="prediction-input-summary" id="predictionInputSummary"></div>
+                <div class="table-wrap prediction-result-table-wrap">
+                    <table class="prediction-result-table" id="predictionResultTable">
+                        <thead>
+                            <tr>
+                                <th scope="col">Model</th>
+                                <th scope="col">Predicted value</th>
+                                <th scope="col">Confidence</th>
+                                <th scope="col">Notes</th>
+                            </tr>
+                        </thead>
+                        <tbody id="predictionResultList"></tbody>
+                    </table>
+                </div>
+                <p class="prediction-result-footnote" id="predictionResultFootnote"></p>
             </div>
         </section>
     </main>

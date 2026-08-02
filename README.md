@@ -1,16 +1,18 @@
 # ML Analyzer
 
-An English Laravel UI for uploading Excel/CSV files and automatically comparing machine learning algorithms.
+An English Laravel UI for uploading Excel/CSV files or choosing built-in scikit-learn datasets, then automatically comparing machine learning algorithms.
 
 ## Features
 
-- Supports `xlsx`, `xls`, and `csv`
+- Supports `xlsx`, `xls`, and `csv`, or built-in sklearn datasets (no upload required)
 - Choose the target column (`y`) in the UI
 - Uses all other columns as features (`X`)
 - Automatically detects classification vs regression
 - Handles missing values and categorical columns
 - Splits data into 80% train and 20% test
 - Shows cost function, evaluation metrics, and training time for each model
+
+Built-in sklearn datasets include Iris, Wine, Breast cancer, Digits, Diabetes, and California housing.
 
 Classification models include Logistic Regression, Random Forest, Extra Trees, Gradient Boosting, AdaBoost, Decision Tree, KNN, SVM, and Gaussian Naive Bayes. Regression models include Linear Regression, Ridge, Elastic Net, Random Forest, Extra Trees, Gradient Boosting, AdaBoost, Decision Tree, and KNN.
 

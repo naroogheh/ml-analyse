@@ -15,7 +15,8 @@ from ml_service.analysis import (
     run_all_models,
     run_job_model,
 )
-from ml_service.data import read_uploaded_frame
+from ml_service.data import resolve_frame
+from ml_service.datasets import list_sklearn_datasets
 from ml_service.errors import ApiError, error
 from ml_service.utils import json_safe_value
 
@@ -51,22 +52,27 @@ def health() -> Any:
     return jsonify({"status": "ok"})
 
 
+@app.get("/datasets")
+def datasets() -> Any:
+    return jsonify({"datasets": list_sklearn_datasets()})
+
+
 @app.post("/columns")
 def columns() -> Any:
-    frame = read_uploaded_frame()
+    frame = resolve_frame()
     return jsonify({"columns": frame.columns.tolist(), "rows": len(frame)})
 
 
 @app.post("/models")
 def models() -> Any:
-    frame = read_uploaded_frame()
+    frame = resolve_frame()
     target = request.form.get("target", "").strip()
     return jsonify(list_models_for_target(frame, target))
 
 
 @app.post("/data")
 def data_page() -> Any:
-    frame = read_uploaded_frame()
+    frame = resolve_frame()
     try:
         page = max(1, int(request.form.get("page", "1")))
         per_page = int(request.form.get("per_page", "10"))
@@ -100,7 +106,7 @@ def data_page() -> Any:
 
 @app.post("/analyze/start")
 def analyze_start() -> Any:
-    frame = read_uploaded_frame()
+    frame = resolve_frame()
     target = request.form.get("target", "").strip()
     _, payload = prepare_analysis(frame, target, selected_models_from_request())
     return jsonify(payload)
@@ -119,7 +125,7 @@ def analyze_run() -> Any:
 
 @app.post("/analyze")
 def analyze() -> Any:
-    frame = read_uploaded_frame()
+    frame = resolve_frame()
     target = request.form.get("target", "").strip()
     return jsonify(run_all_models(frame, target, selected_models_from_request()))
 
