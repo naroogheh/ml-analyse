@@ -133,4 +133,50 @@ def build_data_overview(frame: pd.DataFrame, target: str, problem_type: str) -> 
         "categorical_features": categorical_count,
         "missing_values": missing_values,
         "target_chart": target_chart,
+        "feature_type_chart": {
+            "title": "Feature types",
+            "labels": ["Numeric", "Categorical"],
+            "values": [numeric_count, categorical_count],
+        },
+        "numeric_distributions": build_numeric_distributions(feature_frame),
+        "categorical_charts": build_categorical_charts(feature_frame),
     }
+
+
+def build_numeric_distributions(feature_frame: pd.DataFrame, limit: int = 4) -> list[dict[str, Any]]:
+    charts: list[dict[str, Any]] = []
+    numeric_columns = feature_frame.select_dtypes(include=[np.number]).columns.tolist()
+    for column in numeric_columns[:limit]:
+        series = feature_frame[column].dropna()
+        if len(series) < 5:
+            continue
+        bin_count = min(10, max(5, int(math.sqrt(len(series)))))
+        values, edges = np.histogram(series, bins=bin_count)
+        charts.append(
+            {
+                "title": f"Distribution: {column}",
+                "labels": [
+                    f"{edges[index]:.3g}–{edges[index + 1]:.3g}"
+                    for index in range(len(values))
+                ],
+                "values": values.astype(int).tolist(),
+            }
+        )
+    return charts
+
+
+def build_categorical_charts(feature_frame: pd.DataFrame, limit: int = 3) -> list[dict[str, Any]]:
+    charts: list[dict[str, Any]] = []
+    categorical_columns = feature_frame.select_dtypes(exclude=[np.number]).columns.tolist()
+    for column in categorical_columns[:limit]:
+        counts = feature_frame[column].astype(str).value_counts().head(8)
+        if counts.empty:
+            continue
+        charts.append(
+            {
+                "title": f"Top values: {column}",
+                "labels": counts.index.tolist(),
+                "values": counts.astype(int).tolist(),
+            }
+        )
+    return charts

@@ -9,16 +9,16 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css">
     <link rel="stylesheet" href="{{ asset('assets/app.css') }}">
 </head>
-<body>
+<body class="md-app">
     <a class="skip-link" href="#main">Skip to main content</a>
-    <header class="topbar">
+    <header class="topbar" role="banner">
         <div class="brand">
             <span class="brand-mark" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M4 17V7m5 10v-6m5 6V4m5 13V9"/></svg>
             </span>
             <div>
                 <strong>ML Analyzer</strong>
-                <span>Automated data analysis</span>
+                <span>Material Design</span>
             </div>
         </div>
         <span class="service-status" id="serviceStatus">
@@ -27,20 +27,22 @@
     </header>
 
     <main id="main" class="container">
-        <div id="setupWorkspace">
+        <div id="setupIntro">
             <section class="hero">
                 <span class="eyebrow">No coding required</span>
                 <h1>Turn your dataset into a model comparison report</h1>
                 <p>Upload an Excel or CSV file, choose the target column, and compare multiple models side by side.</p>
             </section>
+        </div>
 
-            <ol class="steps steps-four" aria-label="Analysis steps">
-                <li class="active" id="step1"><span>1</span><div><strong>Upload</strong><small>Select a data file</small></div></li>
-                <li id="step2"><span>2</span><div><strong>Configure</strong><small>Choose target and algorithms</small></div></li>
-                <li id="step3"><span>3</span><div><strong>Results</strong><small>Compare models</small></div></li>
-                <li class="step-prediction" id="step4"><span>4</span><div><strong>Prediction</strong><small>Enter data and predict</small></div></li>
-            </ol>
+        <ol class="steps steps-four" id="stepsNav" aria-label="Analysis steps">
+            <li class="active" id="step1"><span>1</span><div><strong>Upload</strong><small>Select a data file</small></div></li>
+            <li id="step2"><span>2</span><div><strong>Configure</strong><small>Choose target and algorithms</small></div></li>
+            <li id="step3"><span>3</span><div><strong>Results</strong><small>Compare models</small></div></li>
+            <li class="step-prediction" id="step4"><span>4</span><div><strong>Prediction</strong><small>Enter data and predict</small></div></li>
+        </ol>
 
+        <div id="setupWorkspace">
             <section class="panel" id="uploadPanel">
                 <div class="panel-heading">
                     <div>
@@ -149,6 +151,18 @@
             </div>
         </section>
 
+        <section class="prediction-gate hidden" id="predictionGate">
+            <div>
+                <span class="eyebrow">Step 4</span>
+                <h2>Prediction workspace</h2>
+                <p>Open this step when you are ready to enter feature values and score trained models.</p>
+            </div>
+            <button class="predict-button" id="openPredictionButton" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+                <span>Open Prediction</span>
+            </button>
+        </section>
+
         <section class="prediction-panel hidden" id="predictionPanel">
             <div class="prediction-banner">
                 <div>
@@ -156,9 +170,12 @@
                     <h2>Prediction</h2>
                     <p>Enter feature values and get predictions from one or more trained models.</p>
                 </div>
-                <div class="prediction-badge">
-                    <small>Predicting</small>
-                    <strong id="predictionTargetLabel">—</strong>
+                <div class="prediction-banner-actions">
+                    <div class="prediction-badge">
+                        <small>Predicting</small>
+                        <strong id="predictionTargetLabel">—</strong>
+                    </div>
+                    <button class="ghost-button" id="closePredictionButton" type="button">Close</button>
                 </div>
             </div>
 

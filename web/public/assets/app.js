@@ -4,10 +4,14 @@ const uploadPanel = document.querySelector("#uploadPanel");
 const configPanel = document.querySelector("#configPanel");
 const resultsPanel = document.querySelector("#resultsPanel");
 const predictionPanel = document.querySelector("#predictionPanel");
+const predictionGate = document.querySelector("#predictionGate");
+const openPredictionButton = document.querySelector("#openPredictionButton");
+const closePredictionButton = document.querySelector("#closePredictionButton");
 const predictionForm = document.querySelector("#predictionForm");
 const predictionModel = document.querySelector("#predictionModel");
 const predictButton = document.querySelector("#predictButton");
 const setupWorkspace = document.querySelector("#setupWorkspace");
+const setupIntro = document.querySelector("#setupIntro");
 const runSummary = document.querySelector("#runSummary");
 const editSetupButton = document.querySelector("#editSetupButton");
 const targetColumn = document.querySelector("#targetColumn");
@@ -16,6 +20,7 @@ const analyzeButton = document.querySelector("#analyzeButton");
 let selectedFile = null;
 let modelsRequestId = 0;
 let analysisSession = null;
+let predictionReady = false;
 
 const formatNumber = (value) => new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 4
@@ -56,6 +61,8 @@ targetColumn.addEventListener("change", () => {
 
 analyzeButton.addEventListener("click", analyze);
 editSetupButton.addEventListener("click", showSetupWorkspace);
+openPredictionButton.addEventListener("click", openPredictionWorkspace);
+closePredictionButton.addEventListener("click", closePredictionWorkspace);
 predictionForm.addEventListener("submit", submitPrediction);
 
 function initAlgorithmSelect() {
@@ -136,10 +143,13 @@ async function inspectFile(file) {
 
     selectedFile = file;
     analysisSession = null;
+    predictionReady = false;
     clearAlgorithmSelect();
     predictionPanel.classList.add("hidden");
+    predictionGate.classList.add("hidden");
     document.querySelector("#step4").classList.remove("active");
     setupWorkspace.classList.remove("hidden");
+    setupIntro.classList.remove("hidden");
     runSummary.classList.add("hidden");
     document.querySelector("#main").classList.remove("results-focus");
     setBusy(true, "Reading columns...");
@@ -246,17 +256,18 @@ async function analyze() {
         }
 
         analysisSession = state;
-        setupPredictionPanel(state);
+        preparePredictionWorkspace(state);
         setProcessingProgress(100, "Processing completed successfully");
         document.querySelector("#runSummaryTitle").textContent = "Analysis complete";
-        document.querySelector("#step4").classList.add("active");
-        predictionPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+        resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (error) {
         setProcessingProgress(0, "Processing failed", true);
         summaryMessage.textContent = error.message;
         message.textContent = error.message;
         analysisSession = null;
+        predictionReady = false;
         predictionPanel.classList.add("hidden");
+        predictionGate.classList.add("hidden");
         document.querySelector("#step4").classList.remove("active");
     } finally {
         analyzeButton.querySelector("span").textContent = "Run models and compare results";
@@ -266,6 +277,7 @@ async function analyze() {
 }
 
 function enterResultsFocus({ title, meta }) {
+    setupIntro.classList.add("hidden");
     setupWorkspace.classList.add("hidden");
     runSummary.classList.remove("hidden");
     document.querySelector("#main").classList.add("results-focus");
@@ -276,17 +288,22 @@ function enterResultsFocus({ title, meta }) {
 }
 
 function showSetupWorkspace() {
+    setupIntro.classList.remove("hidden");
     setupWorkspace.classList.remove("hidden");
     runSummary.classList.add("hidden");
     document.querySelector("#main").classList.remove("results-focus");
     configPanel.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
-function setupPredictionPanel(state) {
+function preparePredictionWorkspace(state) {
     const schema = state.feature_schema || [];
     const trainedModels = (state.results || []).map(result => result.model);
-    if (!schema.length || !trainedModels.length) {
-        predictionPanel.classList.add("hidden");
+    predictionReady = Boolean(schema.length && trainedModels.length);
+    predictionPanel.classList.add("hidden");
+    document.querySelector("#step4").classList.remove("active");
+
+    if (!predictionReady) {
+        predictionGate.classList.add("hidden");
         return;
     }
 
@@ -318,7 +335,24 @@ function setupPredictionPanel(state) {
 
     const fields = document.querySelector("#predictionFields");
     fields.replaceChildren(...schema.map(item => createPredictionField(item)));
+    predictionGate.classList.remove("hidden");
+}
+
+function openPredictionWorkspace() {
+    if (!predictionReady || !analysisSession) return;
+    predictionGate.classList.add("hidden");
     predictionPanel.classList.remove("hidden");
+    document.querySelector("#step4").classList.add("active");
+    predictionPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function closePredictionWorkspace() {
+    predictionPanel.classList.add("hidden");
+    document.querySelector("#step4").classList.remove("active");
+    if (predictionReady) {
+        predictionGate.classList.remove("hidden");
+        predictionGate.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
 }
 
 function selectedPredictionModels() {
@@ -671,8 +705,6 @@ function markModelTabStatus(modelName, status) {
 
 function fillModelTabResult(data, result) {
     const isClassification = data.problem_type === "classification";
-    const tabs = document.querySelector("#resultsTabs");
-    const panels = document.querySelector("#tabPanels");
     const tab = findModelTab(result.model);
     const panel = findModelPanel(result.model);
     if (!tab || !panel) return;
@@ -680,14 +712,9 @@ function fillModelTabResult(data, result) {
     panel.replaceChildren(createModelPanel(result, isClassification));
     markModelTabStatus(result.model, "ready");
     refreshComparisonTable(data);
-    if (shouldRevealModelTab(tab)) {
-        selectTab(tabs, panels, [...tabs.children].indexOf(tab));
-    }
 }
 
 function fillModelTabError(modelName, errorMessage) {
-    const tabs = document.querySelector("#resultsTabs");
-    const panels = document.querySelector("#tabPanels");
     const tab = findModelTab(modelName);
     const panel = findModelPanel(modelName);
     if (!tab || !panel) return;
@@ -697,17 +724,6 @@ function fillModelTabError(modelName, errorMessage) {
     message.textContent = errorMessage || "This model failed.";
     panel.replaceChildren(message);
     markModelTabStatus(modelName, "error");
-    if (shouldRevealModelTab(tab)) {
-        selectTab(tabs, panels, [...tabs.children].indexOf(tab));
-    }
-}
-
-function shouldRevealModelTab(tab) {
-    const tabs = document.querySelector("#resultsTabs");
-    const selected = [...tabs.children].find(item => item.getAttribute("aria-selected") === "true");
-    if (!selected || selected === tab) return true;
-    if (selected === tabs.children[0]) return true;
-    return selected.classList.contains("is-pending") || selected.classList.contains("is-running");
 }
 
 function updateBestModel(data) {
@@ -739,6 +755,7 @@ function refreshComparisonTable(data) {
     const container = document.querySelector("#comparisonTable");
     if (!container) return;
     container.replaceChildren(createComparisonTable(data));
+    refreshModelAnalysisCharts(data);
 }
 
 function addResultTab(tabList, panelList, title, content, selected = false, modelName = null) {
@@ -805,9 +822,16 @@ function createOverviewPanel(data) {
         ["Categorical features", overview.categorical_features]
     ].forEach(([label, value]) => stats.append(createStat(label, value)));
 
-    const charts = document.createElement("div");
-    charts.className = "charts-grid";
-    charts.append(
+    const analysis = document.createElement("section");
+    analysis.className = "analysis-charts";
+    const analysisHeading = document.createElement("h3");
+    analysisHeading.textContent = "Data analysis charts";
+    analysis.append(analysisHeading);
+
+    const dataCharts = document.createElement("div");
+    dataCharts.className = "charts-grid charts-grid-3";
+    dataCharts.append(
+        createFeatureTypeDonut(overview),
         createBarChart(
             overview.target_chart.title,
             overview.target_chart.labels,
@@ -821,6 +845,30 @@ function createOverviewPanel(data) {
             "Percent"
         )
     );
+    analysis.append(dataCharts);
+
+    const extraCharts = [
+        ...(overview.numeric_distributions || []),
+        ...(overview.categorical_charts || [])
+    ];
+    if (extraCharts.length) {
+        const more = document.createElement("div");
+        more.className = "charts-grid";
+        extraCharts.forEach(chart => {
+            more.append(createBarChart(chart.title, chart.labels, chart.values, "Count"));
+        });
+        analysis.append(more);
+    }
+
+    const modelCharts = document.createElement("section");
+    modelCharts.className = "analysis-charts";
+    const modelHeading = document.createElement("h3");
+    modelHeading.textContent = "Model analysis charts";
+    const modelChartsHost = document.createElement("div");
+    modelChartsHost.id = "modelAnalysisCharts";
+    modelChartsHost.className = "charts-grid";
+    modelChartsHost.append(createModelAnalysisCharts(data));
+    modelCharts.append(modelHeading, modelChartsHost);
 
     const comparison = document.createElement("div");
     comparison.className = "comparison-block";
@@ -830,8 +878,96 @@ function createOverviewPanel(data) {
     tableHost.id = "comparisonTable";
     tableHost.append(createComparisonTable(data));
     comparison.append(heading, tableHost);
-    wrapper.append(stats, charts, createDataSection(data.target), comparison);
+
+    wrapper.append(stats, analysis, modelCharts, createDataSection(data.target), comparison);
     return wrapper;
+}
+
+function createFeatureTypeDonut(overview) {
+    const numeric = Number(overview.numeric_features || 0);
+    const categorical = Number(overview.categorical_features || 0);
+    const total = Math.max(numeric + categorical, 1);
+    const numericShare = (numeric / total) * 100;
+
+    const card = document.createElement("article");
+    card.className = "donut-card";
+    const heading = document.createElement("h3");
+    heading.textContent = overview.feature_type_chart?.title || "Feature types";
+    const donut = document.createElement("div");
+    donut.className = "donut";
+    donut.style.setProperty("--donut-a", `${numericShare}%`);
+    const legend = document.createElement("div");
+    legend.className = "donut-legend";
+    legend.innerHTML = `
+        <div><span><i class="swatch-numeric"></i>Numeric</span><strong>${formatNumber(numeric)}</strong></div>
+        <div><span><i class="swatch-categorical"></i>Categorical</span><strong>${formatNumber(categorical)}</strong></div>
+    `;
+    card.append(heading, donut, legend);
+    return card;
+}
+
+function createModelAnalysisCharts(data) {
+    const fragment = document.createDocumentFragment();
+    const results = data.results || [];
+    if (!results.length) {
+        const empty = document.createElement("p");
+        empty.className = "empty-state";
+        empty.textContent = "Model charts will appear as training completes.";
+        fragment.append(empty);
+        return fragment;
+    }
+
+    const isClassification = data.problem_type === "classification";
+    const labels = results.map(result => result.model);
+    const scoreValues = results.map(result => (
+        isClassification ? Number(result.f1 ?? 0) : Number(result.r2 ?? 0)
+    ));
+    const timeValues = results.map(result => Number(result.training_time ?? 0));
+
+    fragment.append(
+        createBarChart(
+            isClassification ? "Model F1 scores" : "Model R² scores",
+            labels,
+            scoreValues,
+            isClassification ? "Score" : "Score"
+        ),
+        createBarChart("Training time (seconds)", labels, timeValues, "Seconds")
+    );
+
+    if (isClassification) {
+        fragment.append(createBarChart(
+            "Model accuracy",
+            labels,
+            results.map(result => Number(result.accuracy ?? 0)),
+            "Score"
+        ));
+    } else {
+        fragment.append(createBarChart(
+            "Model MAE (lower is better)",
+            labels,
+            results.map(result => Number(result.mae ?? 0)),
+            "MAE"
+        ));
+    }
+
+    const best = results.find(result => result.model === data.best_model) || results[0];
+    const importance = (best?.feature_importance || []).slice(0, 8);
+    if (importance.length) {
+        fragment.append(createBarChart(
+            `Top features — ${best.model}`,
+            importance.map(item => item.feature),
+            importance.map(item => Number(item.importance ?? 0)),
+            "Importance"
+        ));
+    }
+
+    return fragment;
+}
+
+function refreshModelAnalysisCharts(data) {
+    const host = document.querySelector("#modelAnalysisCharts");
+    if (!host) return;
+    host.replaceChildren(createModelAnalysisCharts(data));
 }
 
 function createDataSection(target) {
