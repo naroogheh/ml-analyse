@@ -23,18 +23,35 @@ class PythonMlClient
         ]);
     }
 
-    public function analyze(UploadedFile $file, string $target): array
+    public function analyze(UploadedFile $file, string $target, ?array $models = null): array
     {
-        return $this->post('/analyze', $file, [
+        return $this->post('/analyze', $file, $this->analysisFields($target, $models));
+    }
+
+    public function models(UploadedFile $file, string $target): array
+    {
+        return $this->post('/models', $file, [
             'target' => $target,
         ]);
     }
 
-    public function analyzeStart(UploadedFile $file, string $target): array
+    public function analyzeStart(UploadedFile $file, string $target, ?array $models = null): array
     {
-        return $this->post('/analyze/start', $file, [
-            'target' => $target,
-        ]);
+        return $this->post('/analyze/start', $file, $this->analysisFields($target, $models));
+    }
+
+    /**
+     * @param  list<string>|null  $models
+     * @return array<string, string>
+     */
+    private function analysisFields(string $target, ?array $models): array
+    {
+        $fields = ['target' => $target];
+        if ($models !== null) {
+            $fields['models'] = json_encode(array_values($models), JSON_UNESCAPED_UNICODE);
+        }
+
+        return $fields;
     }
 
     public function analyzeRun(string $jobId, string $model): array

@@ -23,6 +23,8 @@ class AnalyzeDataRequest extends ApiFormRequest
         return [
             'file' => ['required', 'file', 'max:'.$maxKilobytes],
             'target' => ['required', 'string'],
+            'models' => ['sometimes', 'array'],
+            'models.*' => ['string'],
         ];
     }
 
@@ -36,7 +38,26 @@ class AnalyzeDataRequest extends ApiFormRequest
             'file.file' => 'The data file is invalid.',
             'file.max' => 'File size exceeds 20 MB.',
             'target.required' => 'Target column was not selected.',
+            'models.array' => 'Selected models list is invalid.',
         ];
+    }
+
+    /**
+     * @return list<string>|null
+     */
+    public function selectedModels(): ?array
+    {
+        $models = $this->input('models');
+        if (! is_array($models)) {
+            return null;
+        }
+
+        $selected = array_values(array_filter(array_map(
+            static fn ($value): string => trim((string) $value),
+            $models,
+        )));
+
+        return $selected === [] ? null : $selected;
     }
 
     public function withValidator(Validator $validator): void

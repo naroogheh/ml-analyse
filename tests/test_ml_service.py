@@ -196,3 +196,36 @@ def test_invalid_requests_return_clear_errors(client, data, expected_status, mes
 
     assert response.status_code == expected_status
     assert message_fragment in response.get_json()["error"]
+
+
+def test_models_endpoint_returns_algorithms_for_target(client):
+    response = client.post(
+        "/models",
+        data={
+            "file": sample_upload("house_prices.csv"),
+            "target": "price_million_toman",
+        },
+        content_type="multipart/form-data",
+    )
+
+    payload = response.get_json()
+    assert response.status_code == 200, payload
+    assert payload["problem_type"] == "regression"
+    assert len(payload["models"]) == 9
+    assert payload["models"][0]["name"] == "Linear Regression"
+
+
+def test_analyze_start_respects_selected_models(client):
+    response = client.post(
+        "/analyze/start",
+        data={
+            "file": sample_upload("house_prices.csv"),
+            "target": "price_million_toman",
+            "models": ["Ridge Regression", "Elastic Net"],
+        },
+        content_type="multipart/form-data",
+    )
+
+    payload = response.get_json()
+    assert response.status_code == 200, payload
+    assert [model["name"] for model in payload["models"]] == ["Ridge Regression", "Elastic Net"]

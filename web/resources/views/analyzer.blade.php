@@ -6,6 +6,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>ML Analyzer</title>
     <meta name="description" content="Run machine learning algorithms on Excel and CSV files">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css">
     <link rel="stylesheet" href="{{ asset('assets/app.css') }}">
 </head>
 <body>
@@ -26,63 +27,82 @@
     </header>
 
     <main id="main" class="container">
-        <section class="hero">
-            <span class="eyebrow">No coding required</span>
-            <h1>Turn your dataset into a model comparison report</h1>
-            <p>Upload an Excel or CSV file, choose the target column, and compare multiple models side by side.</p>
-        </section>
+        <div id="setupWorkspace">
+            <section class="hero">
+                <span class="eyebrow">No coding required</span>
+                <h1>Turn your dataset into a model comparison report</h1>
+                <p>Upload an Excel or CSV file, choose the target column, and compare multiple models side by side.</p>
+            </section>
 
-        <ol class="steps" aria-label="Analysis steps">
-            <li class="active" id="step1"><span>1</span><div><strong>Upload</strong><small>Select a data file</small></div></li>
-            <li id="step2"><span>2</span><div><strong>Configure</strong><small>Choose target column y</small></div></li>
-            <li id="step3"><span>3</span><div><strong>Results</strong><small>Compare models</small></div></li>
-        </ol>
+            <ol class="steps" aria-label="Analysis steps">
+                <li class="active" id="step1"><span>1</span><div><strong>Upload</strong><small>Select a data file</small></div></li>
+                <li id="step2"><span>2</span><div><strong>Configure</strong><small>Choose target column y</small></div></li>
+                <li id="step3"><span>3</span><div><strong>Results</strong><small>Compare models</small></div></li>
+            </ol>
 
-        <section class="panel" id="uploadPanel">
-            <div class="panel-heading">
+            <section class="panel" id="uploadPanel">
+                <div class="panel-heading">
+                    <div>
+                        <span class="section-number">01</span>
+                        <h2>Data file</h2>
+                    </div>
+                    <span class="hint">Max 20 MB</span>
+                </div>
+
+                <label class="drop-zone" id="dropZone" for="dataFile">
+                    <input id="dataFile" type="file" accept=".xlsx,.xls,.csv" required>
+                    <span class="upload-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5h14v-5"/></svg>
+                    </span>
+                    <strong id="dropTitle">Drop a file here or click to browse</strong>
+                    <small id="dropSubtitle">XLSX, XLS, and CSV formats</small>
+                </label>
+                <p class="message" id="uploadMessage" role="alert" aria-live="polite"></p>
+            </section>
+
+            <section class="panel hidden" id="configPanel">
+                <div class="panel-heading">
+                    <div>
+                        <span class="section-number">02</span>
+                        <h2>Analysis setup</h2>
+                    </div>
+                    <span class="file-badge" id="fileBadge"></span>
+                </div>
+                <div class="config-grid">
+                    <div class="field">
+                        <label for="targetColumn">Target column (y)</label>
+                        <select id="targetColumn"></select>
+                        <small>All other columns are used as features (X).</small>
+                    </div>
+                    <div class="dataset-summary" aria-label="Dataset summary">
+                        <div><strong id="rowCount">—</strong><span>Rows</span></div>
+                        <div><strong id="columnCount">—</strong><span>Columns</span></div>
+                        <div><strong id="featureCount">—</strong><span>X features</span></div>
+                    </div>
+                </div>
+                <div class="field algorithm-field">
+                    <label for="algorithmSelect">Algorithms</label>
+                    <select id="algorithmSelect" multiple disabled></select>
+                    <small>All matching algorithms are selected by default. Search and remove any you do not want to run.</small>
+                </div>
+                <button class="primary-button" id="analyzeButton" type="button">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9m5 10V5m5 14v-7m5 7V3"/></svg>
+                    <span>Run models and compare results</span>
+                </button>
+                <p class="message" id="analyzeMessage" role="alert" aria-live="polite"></p>
+            </section>
+        </div>
+
+        <section class="run-summary hidden" id="runSummary" aria-live="polite">
+            <div class="run-summary-main">
                 <div>
-                    <span class="section-number">01</span>
-                    <h2>Data file</h2>
+                    <span class="eyebrow">Running analysis</span>
+                    <strong id="runSummaryTitle">Preparing results</strong>
+                    <small id="runSummaryMeta"></small>
                 </div>
-                <span class="hint">Max 20 MB</span>
+                <button class="ghost-button" id="editSetupButton" type="button">Edit setup</button>
             </div>
-
-            <label class="drop-zone" id="dropZone" for="dataFile">
-                <input id="dataFile" type="file" accept=".xlsx,.xls,.csv" required>
-                <span class="upload-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5h14v-5"/></svg>
-                </span>
-                <strong id="dropTitle">Drop a file here or click to browse</strong>
-                <small id="dropSubtitle">XLSX, XLS, and CSV formats</small>
-            </label>
-            <p class="message" id="uploadMessage" role="alert" aria-live="polite"></p>
-        </section>
-
-        <section class="panel hidden" id="configPanel">
-            <div class="panel-heading">
-                <div>
-                    <span class="section-number">02</span>
-                    <h2>Analysis setup</h2>
-                </div>
-                <span class="file-badge" id="fileBadge"></span>
-            </div>
-            <div class="config-grid">
-                <div class="field">
-                    <label for="targetColumn">Target column (y)</label>
-                    <select id="targetColumn"></select>
-                    <small>All other columns are used as features (X).</small>
-                </div>
-                <div class="dataset-summary" aria-label="Dataset summary">
-                    <div><strong id="rowCount">—</strong><span>Rows</span></div>
-                    <div><strong id="columnCount">—</strong><span>Columns</span></div>
-                    <div><strong id="featureCount">—</strong><span>X features</span></div>
-                </div>
-            </div>
-            <button class="primary-button" id="analyzeButton" type="button">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9m5 10V5m5 14v-7m5 7V3"/></svg>
-                <span>Run models and compare results</span>
-            </button>
-            <div class="processing-progress hidden" id="processingProgress" aria-live="polite">
+            <div class="processing-progress hidden" id="processingProgress">
                 <div class="progress-meta">
                     <span id="progressStage">Preparing data</span>
                     <strong id="progressPercent">0%</strong>
@@ -100,7 +120,7 @@
                 </div>
                 <small>Progress updates as models complete.</small>
             </div>
-            <p class="message" id="analyzeMessage" role="alert" aria-live="polite"></p>
+            <p class="message" id="runSummaryMessage" role="alert" aria-live="polite"></p>
         </section>
 
         <section class="results hidden" id="resultsPanel">
@@ -130,6 +150,8 @@
     </main>
 
     <footer>Data processing runs on the local Python service.</footer>
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
     <script src="{{ asset('assets/app.js') }}"></script>
 </body>
 </html>

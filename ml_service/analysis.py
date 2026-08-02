@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pandas as pd
@@ -18,7 +19,78 @@ from ml_service.jobs import AnalysisJob, create_job, get_job
 from ml_service.preprocessing import build_preprocessor
 
 
-def prepare_analysis(frame: pd.DataFrame, target: str) -> tuple[str, dict[str, Any]]:
+def model_names_for_problem(problem_type: str, train_size: int = 100) -> list[str]:
+    models = (
+        classification_models(train_size)
+        if problem_type == "classification"
+        else regression_models(train_size)
+    )
+    return [name for name, _, _ in models]
+
+
+def parse_selected_models(raw_values: list[str] | None) -> list[str] | None:
+    if not raw_values:
+        return None
+
+    selected: list[str] = []
+    for value in raw_values:
+        text = str(value).strip()
+        if not text:
+            continue
+        if text.startswith("[") and text.endswith("]"):
+            try:
+                decoded = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ApiError("Selected models list is invalid.", 400) from exc
+            if not isinstance(decoded, list):
+                raise ApiError("Selected models list is invalid.", 400)
+            selected.extend(str(item).strip() for item in decoded if str(item).strip())
+        else:
+            selected.append(text)
+
+    return selected or None
+
+
+def filter_model_names(available: list[str], selected: list[str] | None) -> list[str]:
+    if selected is None:
+        return available
+
+    available_set = set(available)
+    unknown = [name for name in selected if name not in available_set]
+    if unknown:
+        raise ApiError(f"Unknown model selected: {unknown[0]}", 400)
+
+    filtered = [name for name in available if name in set(selected)]
+    if not filtered:
+        raise ApiError("Select at least one algorithm to run.", 400)
+    return filtered
+
+
+def list_models_for_target(frame: pd.DataFrame, target: str) -> dict[str, Any]:
+    if not target or target not in frame.columns:
+        raise ApiError("Target column was not found in the file.", 400)
+
+    cleaned = frame.dropna(subset=[target])
+    if len(cleaned) < 10:
+        raise ApiError("At least 10 rows are required after removing missing target values.", 400)
+
+    y = cleaned[target]
+    problem_type = infer_problem_type(y)
+    if problem_type == "classification" and y.nunique(dropna=True) < 2:
+        raise ApiError("The target column must contain at least two distinct classes.", 400)
+
+    names = model_names_for_problem(problem_type)
+    return {
+        "problem_type": problem_type,
+        "models": [{"name": name} for name in names],
+    }
+
+
+def prepare_analysis(
+    frame: pd.DataFrame,
+    target: str,
+    selected_models: list[str] | None = None,
+) -> tuple[str, dict[str, Any]]:
     if not target or target not in frame.columns:
         raise ApiError("Target column was not found in the file.", 400)
 
@@ -47,12 +119,8 @@ def prepare_analysis(frame: pd.DataFrame, target: str) -> tuple[str, dict[str, A
     )
 
     preprocessor = build_preprocessor(x)
-    models = (
-        classification_models(len(x_train))
-        if problem_type == "classification"
-        else regression_models(len(x_train))
-    )
-    model_names = [name for name, _, _ in models]
+    available_names = model_names_for_problem(problem_type, len(x_train))
+    model_names = filter_model_names(available_names, selected_models)
     ranking_metric = "F1 (higher is better)" if problem_type == "classification" else "R² (higher is better)"
 
     job = AnalysisJob(
@@ -122,8 +190,12 @@ def run_job_model(job_id: str, model_name: str) -> dict[str, Any]:
     return {"result": result}
 
 
-def run_all_models(frame: pd.DataFrame, target: str) -> dict[str, Any]:
-    job_id, start_payload = prepare_analysis(frame, target)
+def run_all_models(
+    frame: pd.DataFrame,
+    target: str,
+    selected_models: list[str] | None = None,
+) -> dict[str, Any]:
+    job_id, start_payload = prepare_analysis(frame, target, selected_models)
     results: list[dict[str, Any]] = []
     model_errors: list[dict[str, str]] = []
 

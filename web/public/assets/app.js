@@ -3,13 +3,20 @@ const dropZone = document.querySelector("#dropZone");
 const uploadPanel = document.querySelector("#uploadPanel");
 const configPanel = document.querySelector("#configPanel");
 const resultsPanel = document.querySelector("#resultsPanel");
+const setupWorkspace = document.querySelector("#setupWorkspace");
+const runSummary = document.querySelector("#runSummary");
+const editSetupButton = document.querySelector("#editSetupButton");
 const targetColumn = document.querySelector("#targetColumn");
+const algorithmSelect = document.querySelector("#algorithmSelect");
 const analyzeButton = document.querySelector("#analyzeButton");
 let selectedFile = null;
+let modelsRequestId = 0;
 
 const formatNumber = (value) => new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 4
 }).format(value);
+
+initAlgorithmSelect();
 
 ["dragenter", "dragover"].forEach(eventName => {
     dropZone.addEventListener(eventName, event => {
@@ -39,9 +46,73 @@ fileInput.addEventListener("change", () => {
 
 targetColumn.addEventListener("change", () => {
     document.querySelector("#featureCount").textContent = formatNumber(Math.max(0, targetColumn.options.length - 1));
+    loadAlgorithmsForTarget();
 });
 
 analyzeButton.addEventListener("click", analyze);
+editSetupButton.addEventListener("click", showSetupWorkspace);
+
+function initAlgorithmSelect() {
+    $(algorithmSelect).select2({
+        width: "100%",
+        placeholder: "Select algorithms",
+        closeOnSelect: false,
+        allowClear: true,
+        disabled: true
+    });
+    $(algorithmSelect).on("change", syncAnalyzeButtonState);
+}
+
+function selectedAlgorithms() {
+    const values = $(algorithmSelect).val();
+    return Array.isArray(values) ? values : [];
+}
+
+function syncAnalyzeButtonState() {
+    analyzeButton.disabled = !selectedFile || !targetColumn.value || selectedAlgorithms().length === 0;
+}
+
+function clearAlgorithmSelect() {
+    modelsRequestId += 1;
+    $(algorithmSelect).empty().val(null).trigger("change");
+    $(algorithmSelect).prop("disabled", true);
+    syncAnalyzeButtonState();
+}
+
+async function loadAlgorithmsForTarget() {
+    if (!selectedFile || !targetColumn.value) {
+        clearAlgorithmSelect();
+        return;
+    }
+
+    const requestId = ++modelsRequestId;
+    const message = document.querySelector("#analyzeMessage");
+    message.textContent = "";
+    $(algorithmSelect).prop("disabled", true);
+    analyzeButton.disabled = true;
+
+    try {
+        const data = await postFile("models", targetColumn.value);
+        if (requestId !== modelsRequestId) return;
+
+        const names = (data.models || []).map(item => item.name);
+        $(algorithmSelect).empty();
+        names.forEach(name => {
+            const option = new Option(name, name, true, true);
+            algorithmSelect.append(option);
+        });
+        $(algorithmSelect).prop("disabled", names.length === 0).trigger("change");
+        if (!names.length) {
+            message.textContent = "No algorithms are available for this target column.";
+        }
+    } catch (error) {
+        if (requestId !== modelsRequestId) return;
+        clearAlgorithmSelect();
+        message.textContent = error.message;
+    } finally {
+        if (requestId === modelsRequestId) syncAnalyzeButtonState();
+    }
+}
 
 async function inspectFile(file) {
     const message = document.querySelector("#uploadMessage");
@@ -58,6 +129,10 @@ async function inspectFile(file) {
     }
 
     selectedFile = file;
+    clearAlgorithmSelect();
+    setupWorkspace.classList.remove("hidden");
+    runSummary.classList.add("hidden");
+    document.querySelector("#main").classList.remove("results-focus");
     setBusy(true, "Reading columns...");
     try {
         const data = await postFile("columns");
@@ -76,20 +151,34 @@ async function inspectFile(file) {
         configPanel.classList.remove("hidden");
         document.querySelector("#step2").classList.add("active");
         configPanel.scrollIntoView({ behavior: "smooth", block: "center" });
+        await loadAlgorithmsForTarget();
     } catch (error) {
         message.textContent = error.message;
     } finally {
         setBusy(false);
+        syncAnalyzeButtonState();
     }
 }
 
 async function analyze() {
     if (!selectedFile || !targetColumn.value) return;
+    const algorithms = selectedAlgorithms();
+    if (!algorithms.length) {
+        document.querySelector("#analyzeMessage").textContent = "Select at least one algorithm to run.";
+        return;
+    }
+
     const message = document.querySelector("#analyzeMessage");
+    const summaryMessage = document.querySelector("#runSummaryMessage");
     message.textContent = "";
+    summaryMessage.textContent = "";
     analyzeButton.disabled = true;
     analyzeButton.querySelector("span").textContent = "Training models...";
     document.querySelector("#serviceStatus").innerHTML = "<i aria-hidden=\"true\"></i> Processing";
+    enterResultsFocus({
+        title: selectedFile.name,
+        meta: `${algorithms.length} algorithm${algorithms.length === 1 ? "" : "s"} · target: ${targetColumn.value}`
+    });
     setProcessingProgress(5, "Preparing data");
 
     try {
@@ -98,7 +187,7 @@ async function analyze() {
                 setProcessingProgress(Math.round(5 + ratio * 10), "Uploading and reading data");
             },
             onProcessing: () => setProcessingProgress(15, "Preprocessing data")
-        });
+        }, { models: algorithms });
 
         const models = start.models || [];
         if (!models.length) throw new Error("No models were found to run.");
@@ -148,14 +237,33 @@ async function analyze() {
         }
 
         setProcessingProgress(100, "Processing completed successfully");
+        document.querySelector("#runSummaryTitle").textContent = "Analysis complete";
     } catch (error) {
         setProcessingProgress(0, "Processing failed", true);
+        summaryMessage.textContent = error.message;
         message.textContent = error.message;
     } finally {
-        analyzeButton.disabled = false;
         analyzeButton.querySelector("span").textContent = "Run models and compare results";
         document.querySelector("#serviceStatus").innerHTML = "<i aria-hidden=\"true\"></i> Ready for upload";
+        syncAnalyzeButtonState();
     }
+}
+
+function enterResultsFocus({ title, meta }) {
+    setupWorkspace.classList.add("hidden");
+    runSummary.classList.remove("hidden");
+    document.querySelector("#main").classList.add("results-focus");
+    document.querySelector("#runSummaryTitle").textContent = title;
+    document.querySelector("#runSummaryMeta").textContent = meta;
+    document.querySelector("#runSummaryMessage").textContent = "";
+    window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function showSetupWorkspace() {
+    setupWorkspace.classList.remove("hidden");
+    runSummary.classList.add("hidden");
+    document.querySelector("#main").classList.remove("results-focus");
+    configPanel.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
 function paint() {
@@ -174,7 +282,7 @@ async function postFile(action, target = "", fields = {}) {
     const body = new FormData();
     body.append("file", selectedFile);
     if (target) body.append("target", target);
-    Object.entries(fields).forEach(([key, value]) => body.append(key, String(value)));
+    appendFormFields(body, fields);
 
     const response = await fetch(apiUrl(action), {
         method: "POST",
@@ -195,11 +303,12 @@ async function postFile(action, target = "", fields = {}) {
     return data;
 }
 
-function postFileWithProgress(action, target, callbacks = {}) {
+function postFileWithProgress(action, target, callbacks = {}, fields = {}) {
     return new Promise((resolve, reject) => {
         const body = new FormData();
         body.append("file", selectedFile);
         body.append("target", target);
+        appendFormFields(body, fields);
 
         const xhr = new XMLHttpRequest();
         xhr.open("POST", apiUrl(action));
@@ -228,6 +337,16 @@ function postFileWithProgress(action, target, callbacks = {}) {
         xhr.addEventListener("timeout", () => reject(new Error("Processing timed out.")));
         xhr.addEventListener("error", () => reject(new Error("Could not connect to the processing service.")));
         xhr.send(body);
+    });
+}
+
+function appendFormFields(body, fields = {}) {
+    Object.entries(fields).forEach(([key, value]) => {
+        if (Array.isArray(value)) {
+            value.forEach(item => body.append(`${key}[]`, String(item)));
+            return;
+        }
+        body.append(key, String(value));
     });
 }
 

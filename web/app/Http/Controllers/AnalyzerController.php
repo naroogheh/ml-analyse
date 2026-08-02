@@ -41,6 +41,15 @@ class AnalyzerController extends Controller
         return $this->proxy(fn () => $this->mlClient->analyze(
             $request->file('file'),
             trim((string) $request->input('target')),
+            $request->selectedModels(),
+        ));
+    }
+
+    public function models(AnalyzeDataRequest $request): JsonResponse
+    {
+        return $this->proxy(fn () => $this->mlClient->models(
+            $request->file('file'),
+            trim((string) $request->input('target')),
         ));
     }
 
@@ -49,6 +58,7 @@ class AnalyzerController extends Controller
         return $this->proxy(fn () => $this->mlClient->analyzeStart(
             $request->file('file'),
             trim((string) $request->input('target')),
+            $request->selectedModels(),
         ));
     }
 

@@ -6,13 +6,24 @@ from typing import Any
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from ml_service.analysis import prepare_analysis, run_all_models, run_job_model
+from ml_service.analysis import (
+    list_models_for_target,
+    parse_selected_models,
+    prepare_analysis,
+    run_all_models,
+    run_job_model,
+)
 from ml_service.data import read_uploaded_frame
 from ml_service.errors import ApiError, error
 from ml_service.utils import json_safe_value
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
+
+
+def selected_models_from_request() -> list[str] | None:
+    values = request.form.getlist("models[]") or request.form.getlist("models")
+    return parse_selected_models(values)
 
 
 @app.get("/health")
@@ -24,6 +35,13 @@ def health() -> Any:
 def columns() -> Any:
     frame = read_uploaded_frame()
     return jsonify({"columns": frame.columns.tolist(), "rows": len(frame)})
+
+
+@app.post("/models")
+def models() -> Any:
+    frame = read_uploaded_frame()
+    target = request.form.get("target", "").strip()
+    return jsonify(list_models_for_target(frame, target))
 
 
 @app.post("/data")
@@ -64,7 +82,7 @@ def data_page() -> Any:
 def analyze_start() -> Any:
     frame = read_uploaded_frame()
     target = request.form.get("target", "").strip()
-    _, payload = prepare_analysis(frame, target)
+    _, payload = prepare_analysis(frame, target, selected_models_from_request())
     return jsonify(payload)
 
 
@@ -83,7 +101,7 @@ def analyze_run() -> Any:
 def analyze() -> Any:
     frame = read_uploaded_frame()
     target = request.form.get("target", "").strip()
-    return jsonify(run_all_models(frame, target))
+    return jsonify(run_all_models(frame, target, selected_models_from_request()))
 
 
 @app.errorhandler(ApiError)
