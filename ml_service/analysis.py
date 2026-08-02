@@ -17,6 +17,7 @@ from ml_service.errors import ApiError
 from ml_service.evaluation import evaluate_model
 from ml_service.jobs import AnalysisJob, create_job, get_job
 from ml_service.preprocessing import build_preprocessor
+from ml_service.utils import json_safe_value, rounded
 
 
 def model_names_for_problem(problem_type: str, train_size: int = 100) -> list[str]:
@@ -26,6 +27,34 @@ def model_names_for_problem(problem_type: str, train_size: int = 100) -> list[st
         else regression_models(train_size)
     )
     return [name for name, _, _ in models]
+
+
+def build_feature_schema(x: pd.DataFrame) -> list[dict[str, Any]]:
+    schema: list[dict[str, Any]] = []
+    for column in x.columns:
+        series = x[column]
+        if pd.api.types.is_numeric_dtype(series):
+            example = series.dropna()
+            schema.append(
+                {
+                    "name": str(column),
+                    "type": "numeric",
+                    "example": json_safe_value(example.median()) if not example.empty else None,
+                }
+            )
+            continue
+
+        values = series.dropna().astype(str)
+        choices = values.value_counts().head(25).index.tolist()
+        schema.append(
+            {
+                "name": str(column),
+                "type": "categorical",
+                "choices": choices,
+                "example": choices[0] if choices else None,
+            }
+        )
+    return schema
 
 
 def parse_selected_models(raw_values: list[str] | None) -> list[str] | None:
@@ -122,6 +151,7 @@ def prepare_analysis(
     available_names = model_names_for_problem(problem_type, len(x_train))
     model_names = filter_model_names(available_names, selected_models)
     ranking_metric = "F1 (higher is better)" if problem_type == "classification" else "R² (higher is better)"
+    feature_schema = build_feature_schema(x)
 
     job = AnalysisJob(
         problem_type=problem_type,
@@ -137,6 +167,7 @@ def prepare_analysis(
         y_train=y_train,
         y_test=y_test,
         preprocessor=preprocessor,
+        feature_schema=feature_schema,
     )
     job_id = create_job(job)
 
@@ -145,6 +176,7 @@ def prepare_analysis(
         "problem_type": problem_type,
         "target": target,
         "features": job.features,
+        "feature_schema": feature_schema,
         "train_rows": job.train_rows,
         "test_rows": job.test_rows,
         "ranking_metric": ranking_metric,
@@ -173,7 +205,7 @@ def run_job_model(job_id: str, model_name: str) -> dict[str, Any]:
 
     name, estimator, cost_function = match
     try:
-        result = evaluate_model(
+        result, pipeline = evaluate_model(
             name,
             estimator,
             cost_function,
@@ -187,7 +219,70 @@ def run_job_model(job_id: str, model_name: str) -> dict[str, Any]:
     except Exception as exc:
         return {"model": name, "error": str(exc)}
 
+    job.fitted_models[name] = pipeline
     return {"result": result}
+
+
+def predict_with_job(job_id: str, model_name: str, features: dict[str, Any]) -> dict[str, Any]:
+    job = get_job(job_id)
+    if job is None:
+        raise ApiError("Analysis session expired or was not found. Please start again.", 404)
+
+    model_name = model_name.strip()
+    if not model_name:
+        raise ApiError("Model name is required.", 400)
+    if model_name not in job.fitted_models:
+        raise ApiError("Train this model first before making predictions.", 400)
+
+    if not isinstance(features, dict) or not features:
+        raise ApiError("Feature values are required.", 400)
+
+    row: dict[str, Any] = {}
+    for feature in job.features:
+        if feature not in features:
+            raise ApiError(f"Missing feature value: {feature}", 400)
+        value = features[feature]
+        if value is None or (isinstance(value, str) and value.strip() == ""):
+            raise ApiError(f"Missing feature value: {feature}", 400)
+        row[feature] = value
+
+    frame = pd.DataFrame([row], columns=job.features)
+    for item in job.feature_schema:
+        name = item["name"]
+        if item["type"] == "numeric":
+            frame[name] = pd.to_numeric(frame[name], errors="coerce")
+            if frame[name].isna().any():
+                raise ApiError(f"Feature '{name}' must be numeric.", 400)
+        else:
+            frame[name] = frame[name].astype(str)
+
+    pipeline = job.fitted_models[model_name]
+    try:
+        prediction = pipeline.predict(frame)[0]
+    except Exception as exc:
+        raise ApiError(f"Prediction failed: {exc}", 400) from exc
+
+    payload: dict[str, Any] = {
+        "job_id": job_id,
+        "model": model_name,
+        "target": job.target,
+        "problem_type": job.problem_type,
+        "prediction": json_safe_value(prediction),
+        "features": {key: json_safe_value(value) for key, value in row.items()},
+    }
+
+    if hasattr(pipeline, "predict_proba"):
+        try:
+            probabilities = pipeline.predict_proba(frame)[0]
+            classes = pipeline.named_steps["model"].classes_
+            payload["probabilities"] = {
+                str(label): rounded(float(score))
+                for label, score in zip(classes, probabilities)
+            }
+        except Exception:
+            pass
+
+    return payload
 
 
 def run_all_models(

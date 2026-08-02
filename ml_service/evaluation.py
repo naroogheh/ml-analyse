@@ -35,7 +35,7 @@ def evaluate_model(
     y_train: pd.Series,
     y_test: pd.Series,
     problem_type: str,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], Pipeline]:
     pipeline = Pipeline([("preprocessor", preprocessor), ("model", estimator)])
     started = time.perf_counter()
     pipeline.fit(x_train, y_train)
@@ -78,7 +78,7 @@ def evaluate_model(
         y_test,
         problem_type,
     )
-    return result
+    return result, pipeline
 
 
 def calculate_feature_importance(

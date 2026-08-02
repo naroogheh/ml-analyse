@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 from typing import Any
 
@@ -9,6 +10,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from ml_service.analysis import (
     list_models_for_target,
     parse_selected_models,
+    predict_with_job,
     prepare_analysis,
     run_all_models,
     run_job_model,
@@ -24,6 +26,24 @@ app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
 def selected_models_from_request() -> list[str] | None:
     values = request.form.getlist("models[]") or request.form.getlist("models")
     return parse_selected_models(values)
+
+
+def features_from_request() -> dict[str, Any]:
+    payload = request.get_json(silent=True)
+    if isinstance(payload, dict) and isinstance(payload.get("features"), dict):
+        return payload["features"]
+
+    raw = request.form.get("features", "").strip()
+    if raw:
+        try:
+            decoded = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ApiError("Feature values JSON is invalid.", 400) from exc
+        if not isinstance(decoded, dict):
+            raise ApiError("Feature values must be an object.", 400)
+        return decoded
+
+    raise ApiError("Feature values are required.", 400)
 
 
 @app.get("/health")
@@ -102,6 +122,18 @@ def analyze() -> Any:
     frame = read_uploaded_frame()
     target = request.form.get("target", "").strip()
     return jsonify(run_all_models(frame, target, selected_models_from_request()))
+
+
+@app.post("/predict")
+def predict() -> Any:
+    payload = request.get_json(silent=True) or {}
+    job_id = str(payload.get("job_id") or request.form.get("job_id", "")).strip()
+    model_name = str(payload.get("model") or request.form.get("model", "")).strip()
+    if not job_id:
+        return error("Analysis job ID is required.", 400)
+    if not model_name:
+        return error("Model name is required.", 400)
+    return jsonify(predict_with_job(job_id, model_name, features_from_request()))
 
 
 @app.errorhandler(ApiError)

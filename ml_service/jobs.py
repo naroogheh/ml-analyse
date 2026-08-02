@@ -28,6 +28,8 @@ class AnalysisJob:
     y_train: pd.Series
     y_test: pd.Series
     preprocessor: ColumnTransformer
+    feature_schema: list[dict[str, Any]] = field(default_factory=list)
+    fitted_models: dict[str, Any] = field(default_factory=dict)
     created_at: float = field(default_factory=time.monotonic)
 
 

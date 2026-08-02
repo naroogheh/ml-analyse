@@ -229,3 +229,45 @@ def test_analyze_start_respects_selected_models(client):
     payload = response.get_json()
     assert response.status_code == 200, payload
     assert [model["name"] for model in payload["models"]] == ["Ridge Regression", "Elastic Net"]
+    assert payload["feature_schema"]
+    assert payload["feature_schema"][0]["name"]
+
+
+def test_predict_returns_value_for_trained_model(client):
+    start_response = client.post(
+        "/analyze/start",
+        data={
+            "file": sample_upload("house_prices.csv"),
+            "target": "price_million_toman",
+            "models": ["Linear Regression"],
+        },
+        content_type="multipart/form-data",
+    )
+    start = start_response.get_json()
+    assert start_response.status_code == 200, start
+
+    run_response = client.post(
+        "/analyze/run",
+        data={"job_id": start["job_id"], "model": "Linear Regression"},
+        content_type="multipart/form-data",
+    )
+    assert run_response.status_code == 200, run_response.get_json()
+
+    features = {
+        item["name"]: item["example"]
+        for item in start["feature_schema"]
+        if item["example"] is not None
+    }
+    predict_response = client.post(
+        "/predict",
+        json={
+            "job_id": start["job_id"],
+            "model": "Linear Regression",
+            "features": features,
+        },
+    )
+    payload = predict_response.get_json()
+    assert predict_response.status_code == 200, payload
+    assert payload["model"] == "Linear Regression"
+    assert payload["target"] == "price_million_toman"
+    assert isinstance(payload["prediction"], (int, float))

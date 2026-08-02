@@ -34,10 +34,11 @@
                 <p>Upload an Excel or CSV file, choose the target column, and compare multiple models side by side.</p>
             </section>
 
-            <ol class="steps" aria-label="Analysis steps">
+            <ol class="steps steps-four" aria-label="Analysis steps">
                 <li class="active" id="step1"><span>1</span><div><strong>Upload</strong><small>Select a data file</small></div></li>
-                <li id="step2"><span>2</span><div><strong>Configure</strong><small>Choose target column y</small></div></li>
+                <li id="step2"><span>2</span><div><strong>Configure</strong><small>Choose target and algorithms</small></div></li>
                 <li id="step3"><span>3</span><div><strong>Results</strong><small>Compare models</small></div></li>
+                <li class="step-prediction" id="step4"><span>4</span><div><strong>Prediction</strong><small>Enter data and predict</small></div></li>
             </ol>
 
             <section class="panel" id="uploadPanel">
@@ -145,6 +146,43 @@
             <div class="tabs-card">
                 <div class="tabs-nav" id="resultsTabs" role="tablist" aria-label="Dataset and algorithm report"></div>
                 <div class="tabs-content" id="tabPanels"></div>
+            </div>
+        </section>
+
+        <section class="prediction-panel hidden" id="predictionPanel">
+            <div class="prediction-banner">
+                <div>
+                    <span class="eyebrow">Step 4</span>
+                    <h2>Prediction</h2>
+                    <p>Enter feature values and get a prediction from a trained model.</p>
+                </div>
+                <div class="prediction-badge">
+                    <small>Predicting</small>
+                    <strong id="predictionTargetLabel">—</strong>
+                </div>
+            </div>
+
+            <div class="prediction-controls">
+                <div class="field">
+                    <label for="predictionModel">Model</label>
+                    <select id="predictionModel"></select>
+                </div>
+            </div>
+
+            <form id="predictionForm" class="prediction-form" novalidate>
+                <div class="prediction-fields" id="predictionFields"></div>
+                <button class="predict-button" id="predictButton" type="submit">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+                    <span>Predict</span>
+                </button>
+            </form>
+
+            <p class="message" id="predictionMessage" role="alert" aria-live="polite"></p>
+
+            <div class="prediction-result hidden" id="predictionResult">
+                <small>Predicted value</small>
+                <strong id="predictionValue">—</strong>
+                <div class="prediction-probabilities hidden" id="predictionProbabilities"></div>
             </div>
         </section>
     </main>

@@ -63,6 +63,34 @@ class PythonMlClient
     }
 
     /**
+     * @param  array<string, mixed>  $features
+     * @return array<string, mixed>
+     */
+    public function predict(string $jobId, string $model, array $features): array
+    {
+        $baseUrl = config('ml.python_api');
+
+        try {
+            $response = Http::timeout((int) config('ml.timeout'))
+                ->connectTimeout((int) config('ml.connect_timeout'))
+                ->acceptJson()
+                ->asJson()
+                ->post($baseUrl.'/predict', [
+                    'job_id' => $jobId,
+                    'model' => $model,
+                    'features' => $features,
+                ]);
+        } catch (ConnectionException) {
+            throw new RuntimeException(
+                'Could not connect to the Python service. Make sure ml_service is running.',
+                503
+            );
+        }
+
+        return $this->decode($response);
+    }
+
+    /**
      * @param  array<string, string>  $fields
      * @return array<string, mixed>
      */

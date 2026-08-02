@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\AnalyzeDataRequest;
 use App\Http\Requests\AnalyzeRunRequest;
 use App\Http\Requests\InspectDataRequest;
+use App\Http\Requests\PredictRequest;
 use App\Services\PythonMlClient;
 use Illuminate\Http\JsonResponse;
 use Illuminate\View\View;
@@ -67,6 +68,15 @@ class AnalyzerController extends Controller
         return $this->proxy(fn () => $this->mlClient->analyzeRun(
             trim((string) $request->input('job_id')),
             trim((string) $request->input('model')),
+        ));
+    }
+
+    public function predict(PredictRequest $request): JsonResponse
+    {
+        return $this->proxy(fn () => $this->mlClient->predict(
+            trim((string) $request->input('job_id')),
+            trim((string) $request->input('model')),
+            $request->input('features', []),
         ));
     }
 

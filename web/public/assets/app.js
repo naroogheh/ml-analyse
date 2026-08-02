@@ -3,6 +3,10 @@ const dropZone = document.querySelector("#dropZone");
 const uploadPanel = document.querySelector("#uploadPanel");
 const configPanel = document.querySelector("#configPanel");
 const resultsPanel = document.querySelector("#resultsPanel");
+const predictionPanel = document.querySelector("#predictionPanel");
+const predictionForm = document.querySelector("#predictionForm");
+const predictionModel = document.querySelector("#predictionModel");
+const predictButton = document.querySelector("#predictButton");
 const setupWorkspace = document.querySelector("#setupWorkspace");
 const runSummary = document.querySelector("#runSummary");
 const editSetupButton = document.querySelector("#editSetupButton");
@@ -11,6 +15,7 @@ const algorithmSelect = document.querySelector("#algorithmSelect");
 const analyzeButton = document.querySelector("#analyzeButton");
 let selectedFile = null;
 let modelsRequestId = 0;
+let analysisSession = null;
 
 const formatNumber = (value) => new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 4
@@ -51,6 +56,7 @@ targetColumn.addEventListener("change", () => {
 
 analyzeButton.addEventListener("click", analyze);
 editSetupButton.addEventListener("click", showSetupWorkspace);
+predictionForm.addEventListener("submit", submitPrediction);
 
 function initAlgorithmSelect() {
     $(algorithmSelect).select2({
@@ -129,7 +135,10 @@ async function inspectFile(file) {
     }
 
     selectedFile = file;
+    analysisSession = null;
     clearAlgorithmSelect();
+    predictionPanel.classList.add("hidden");
+    document.querySelector("#step4").classList.remove("active");
     setupWorkspace.classList.remove("hidden");
     runSummary.classList.add("hidden");
     document.querySelector("#main").classList.remove("results-focus");
@@ -236,12 +245,19 @@ async function analyze() {
             throw new Error("None of the models could run on this dataset.");
         }
 
+        analysisSession = state;
+        setupPredictionPanel(state);
         setProcessingProgress(100, "Processing completed successfully");
         document.querySelector("#runSummaryTitle").textContent = "Analysis complete";
+        document.querySelector("#step4").classList.add("active");
+        predictionPanel.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (error) {
         setProcessingProgress(0, "Processing failed", true);
         summaryMessage.textContent = error.message;
         message.textContent = error.message;
+        analysisSession = null;
+        predictionPanel.classList.add("hidden");
+        document.querySelector("#step4").classList.remove("active");
     } finally {
         analyzeButton.querySelector("span").textContent = "Run models and compare results";
         document.querySelector("#serviceStatus").innerHTML = "<i aria-hidden=\"true\"></i> Ready for upload";
@@ -264,6 +280,162 @@ function showSetupWorkspace() {
     runSummary.classList.add("hidden");
     document.querySelector("#main").classList.remove("results-focus");
     configPanel.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function setupPredictionPanel(state) {
+    const schema = state.feature_schema || [];
+    const trainedModels = (state.results || []).map(result => result.model);
+    if (!schema.length || !trainedModels.length) {
+        predictionPanel.classList.add("hidden");
+        return;
+    }
+
+    document.querySelector("#predictionTargetLabel").textContent = state.target;
+    document.querySelector("#predictionMessage").textContent = "";
+    document.querySelector("#predictionResult").classList.add("hidden");
+    document.querySelector("#predictionProbabilities").classList.add("hidden");
+    document.querySelector("#predictionProbabilities").replaceChildren();
+
+    predictionModel.replaceChildren(...trainedModels.map(name => {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = name === state.best_model ? `${name} (Best)` : name;
+        return option;
+    }));
+    predictionModel.value = trainedModels.includes(state.best_model) ? state.best_model : trainedModels[0];
+
+    const fields = document.querySelector("#predictionFields");
+    fields.replaceChildren(...schema.map(item => createPredictionField(item)));
+    predictionPanel.classList.remove("hidden");
+}
+
+function createPredictionField(item) {
+    const field = document.createElement("div");
+    field.className = "field";
+    const label = document.createElement("label");
+    const inputId = `prediction-field-${item.name}`;
+    label.setAttribute("for", inputId);
+    label.textContent = item.name;
+
+    let input;
+    if (item.type === "categorical" && Array.isArray(item.choices) && item.choices.length) {
+        input = document.createElement("select");
+        input.append(...item.choices.map(choice => {
+            const option = document.createElement("option");
+            option.value = choice;
+            option.textContent = choice;
+            return option;
+        }));
+        if (item.example != null) input.value = String(item.example);
+    } else {
+        input = document.createElement("input");
+        input.type = item.type === "numeric" ? "number" : "text";
+        input.step = "any";
+        if (item.example != null && item.example !== "") {
+            input.value = String(item.example);
+            input.placeholder = `e.g. ${item.example}`;
+        }
+    }
+
+    input.id = inputId;
+    input.name = item.name;
+    input.required = true;
+    input.dataset.featureName = item.name;
+    input.dataset.featureType = item.type;
+    field.append(label, input);
+    return field;
+}
+
+async function submitPrediction(event) {
+    event.preventDefault();
+    const message = document.querySelector("#predictionMessage");
+    const resultBox = document.querySelector("#predictionResult");
+    message.textContent = "";
+    resultBox.classList.add("hidden");
+
+    if (!analysisSession?.job_id) {
+        message.textContent = "Run analysis first to enable predictions.";
+        return;
+    }
+
+    const features = {};
+    const missing = [];
+    [...document.querySelectorAll("#predictionFields [data-feature-name]")].forEach(input => {
+        const name = input.dataset.featureName;
+        const value = input.value;
+        if (value === "" || value == null) {
+            missing.push(name);
+            return;
+        }
+        features[name] = input.dataset.featureType === "numeric" ? Number(value) : value;
+    });
+
+    if (missing.length) {
+        message.textContent = `Fill in all features. Missing: ${missing.join(", ")}`;
+        return;
+    }
+
+    predictButton.disabled = true;
+    predictButton.querySelector("span").textContent = "Predicting...";
+    try {
+        const payload = await postJson("predict", {
+            job_id: analysisSession.job_id,
+            model: predictionModel.value,
+            features
+        });
+        renderPredictionResult(payload);
+        resultBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch (error) {
+        message.textContent = error.message;
+    } finally {
+        predictButton.disabled = false;
+        predictButton.querySelector("span").textContent = "Predict";
+    }
+}
+
+function renderPredictionResult(payload) {
+    document.querySelector("#predictionValue").textContent =
+        typeof payload.prediction === "number" ? formatNumber(payload.prediction) : String(payload.prediction);
+
+    const probabilities = document.querySelector("#predictionProbabilities");
+    probabilities.replaceChildren();
+    if (payload.probabilities && typeof payload.probabilities === "object") {
+        Object.entries(payload.probabilities).forEach(([label, score]) => {
+            const card = document.createElement("article");
+            const name = document.createElement("span");
+            name.textContent = label;
+            const value = document.createElement("strong");
+            value.textContent = `${formatNumber(Number(score) * 100)}%`;
+            card.append(name, value);
+            probabilities.append(card);
+        });
+        probabilities.classList.remove("hidden");
+    } else {
+        probabilities.classList.add("hidden");
+    }
+
+    document.querySelector("#predictionResult").classList.remove("hidden");
+}
+
+async function postJson(action, payload) {
+    const response = await fetch(apiUrl(action), {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-TOKEN": csrfToken(),
+            "Accept": "application/json",
+            "X-Requested-With": "XMLHttpRequest"
+        },
+        body: JSON.stringify(payload)
+    });
+    let data;
+    try {
+        data = await response.json();
+    } catch {
+        throw new Error("Unable to read the service response.");
+    }
+    if (!response.ok || data.error) throw new Error(data.error || "An error occurred during processing.");
+    return data;
 }
 
 function paint() {
