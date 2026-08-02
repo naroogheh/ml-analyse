@@ -7,7 +7,8 @@ services:
       - "${WEB_PORT:-8001}:80"
     volumes:
       - ./web/app:/var/www/html/app
-      - ./web/bootstrap:/var/www/html/bootstrap
+      - ./web/bootstrap/app.php:/var/www/html/bootstrap/app.php
+      - ./web/bootstrap/providers.php:/var/www/html/bootstrap/providers.php
       - ./web/config:/var/www/html/config
       - ./web/public:/var/www/html/public
       - ./web/resources:/var/www/html/resources
