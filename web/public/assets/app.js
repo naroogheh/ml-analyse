@@ -22,10 +22,15 @@ const editSetupButton = document.querySelector("#editSetupButton");
 const targetColumn = document.querySelector("#targetColumn");
 const algorithmSelect = document.querySelector("#algorithmSelect");
 const analyzeButton = document.querySelector("#analyzeButton");
+const modeSupervisedButton = document.querySelector("#modeSupervisedButton");
+const modeUnsupervisedButton = document.querySelector("#modeUnsupervisedButton");
+const supervisedSetup = document.querySelector("#supervisedSetup");
+const unsupervisedSoonBanner = document.querySelector("#unsupervisedSoonBanner");
 let selectedFile = null;
 let selectedDataset = null;
 let selectedDatasetMeta = null;
 let dataSourceMode = "file";
+let learningMode = "supervised";
 let modelsRequestId = 0;
 let analysisSession = null;
 let predictionReady = false;
@@ -36,6 +41,8 @@ const formatNumber = (value) => new Intl.NumberFormat("en-US", {
 
 initAlgorithmSelect();
 initDataSourceControls();
+initLearningModeControls();
+initCollapsiblePanels();
 loadSklearnDatasets();
 
 ["dragenter", "dragover"].forEach(eventName => {
@@ -82,6 +89,82 @@ predictionForm.addEventListener("submit", submitPrediction);
 function initDataSourceControls() {
     sourceFileButton.addEventListener("click", () => switchToFileSource());
     sourceDatasetButton.addEventListener("click", () => switchToDatasetSource());
+}
+
+function initLearningModeControls() {
+    modeSupervisedButton.addEventListener("click", () => setLearningMode("supervised"));
+    modeUnsupervisedButton.addEventListener("click", () => setLearningMode("unsupervised"));
+}
+
+function setLearningMode(mode) {
+    learningMode = mode;
+    const isSupervised = mode === "supervised";
+    modeSupervisedButton.classList.toggle("active", isSupervised);
+    modeUnsupervisedButton.classList.toggle("active", !isSupervised);
+    modeSupervisedButton.setAttribute("aria-checked", String(isSupervised));
+    modeUnsupervisedButton.setAttribute("aria-checked", String(!isSupervised));
+    supervisedSetup.classList.toggle("hidden", !isSupervised);
+    unsupervisedSoonBanner.classList.toggle("hidden", isSupervised);
+    document.querySelector("#analyzeMessage").textContent = "";
+    syncAnalyzeButtonState();
+}
+
+function initCollapsiblePanels(root = document) {
+    const sections = [];
+    if (root !== document && root.matches?.(".is-collapsible, .nested-collapse")) {
+        sections.push(root);
+    }
+    sections.push(...root.querySelectorAll(".is-collapsible, .nested-collapse"));
+
+    sections.forEach(section => {
+        if (section.dataset.collapseReady === "1") return;
+        const toggle = section.querySelector(":scope > .panel-heading .collapse-toggle, :scope > .results-header .collapse-toggle, :scope > .run-summary-main .collapse-toggle, :scope > .prediction-banner .collapse-toggle, :scope > .collapse-toggle");
+        const body = section.querySelector(":scope > .panel-body");
+        if (!toggle || !body) return;
+        section.dataset.collapseReady = "1";
+        if (!body.id) {
+            body.id = `${section.id || "section"}-body-${Math.random().toString(36).slice(2, 8)}`;
+        }
+        toggle.setAttribute("aria-controls", body.id);
+        toggle.addEventListener("click", () => {
+            setSectionCollapsed(section, !section.classList.contains("is-collapsed"));
+        });
+        setSectionCollapsed(section, section.classList.contains("is-collapsed"));
+    });
+}
+
+function setSectionCollapsed(section, collapsed) {
+    if (!section) return;
+    section.classList.toggle("is-collapsed", collapsed);
+    const toggle = section.querySelector(":scope > .panel-heading .collapse-toggle, :scope > .results-header .collapse-toggle, :scope > .run-summary-main .collapse-toggle, :scope > .prediction-banner .collapse-toggle, :scope > .collapse-toggle");
+    if (toggle) toggle.setAttribute("aria-expanded", String(!collapsed));
+}
+
+function createCollapsibleBlock(title, contentNodes, { collapsed = false, className = "" } = {}) {
+    const section = document.createElement("section");
+    section.className = `nested-collapse${className ? ` ${className}` : ""}`;
+    if (collapsed) section.classList.add("is-collapsed");
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "collapse-toggle";
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+    const titleEl = document.createElement("h3");
+    titleEl.textContent = title;
+    const chevron = document.createElement("span");
+    chevron.className = "collapse-chevron";
+    chevron.setAttribute("aria-hidden", "true");
+    toggle.append(titleEl, chevron);
+
+    const body = document.createElement("div");
+    body.className = "panel-body";
+    contentNodes.forEach(node => {
+        if (node) body.append(node);
+    });
+
+    section.append(toggle, body);
+    initCollapsiblePanels(section);
+    return section;
 }
 
 function applySourceModeUi(mode) {
@@ -180,7 +263,10 @@ function selectedAlgorithms() {
 }
 
 function syncAnalyzeButtonState() {
-    analyzeButton.disabled = !hasDataSource() || !targetColumn.value || selectedAlgorithms().length === 0;
+    analyzeButton.disabled = learningMode !== "supervised"
+        || !hasDataSource()
+        || !targetColumn.value
+        || selectedAlgorithms().length === 0;
 }
 
 function clearAlgorithmSelect() {
@@ -313,6 +399,9 @@ async function inspectSource({ label, subtitle, badge, busyLabel, preferredTarge
         document.querySelector("#columnCount").textContent = formatNumber(data.columns.length);
         document.querySelector("#featureCount").textContent = formatNumber(Math.max(0, data.columns.length - 1));
         configPanel.classList.remove("hidden");
+        setLearningMode("supervised");
+        setSectionCollapsed(uploadPanel, true);
+        setSectionCollapsed(configPanel, false);
         document.querySelector("#step2").classList.add("active");
         configPanel.scrollIntoView({ behavior: "smooth", block: "center" });
         await loadAlgorithmsForTarget();
@@ -331,6 +420,10 @@ async function inspectSource({ label, subtitle, badge, busyLabel, preferredTarge
 }
 
 async function analyze() {
+    if (learningMode !== "supervised") {
+        document.querySelector("#analyzeMessage").textContent = "Unsupervised mode is coming soon. Switch back to Supervised to run analysis.";
+        return;
+    }
     if (!hasDataSource() || !targetColumn.value) return;
     const algorithms = selectedAlgorithms();
     if (!algorithms.length) {
@@ -413,6 +506,7 @@ async function analyze() {
         preparePredictionWorkspace(state);
         setProcessingProgress(100, "Processing completed successfully");
         document.querySelector("#runSummaryTitle").textContent = "Analysis complete";
+        setSectionCollapsed(runSummary, true);
         resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (error) {
         setProcessingProgress(0, "Processing failed", true);
@@ -446,6 +540,8 @@ function showSetupWorkspace() {
     setupWorkspace.classList.remove("hidden");
     runSummary.classList.add("hidden");
     document.querySelector("#main").classList.remove("results-focus");
+    setSectionCollapsed(uploadPanel, false);
+    setSectionCollapsed(configPanel, false);
     configPanel.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
@@ -501,6 +597,7 @@ function openPredictionWorkspace() {
     if (!predictionReady || !analysisSession) return;
     predictionGate.classList.add("hidden");
     predictionPanel.classList.remove("hidden");
+    setSectionCollapsed(predictionPanel, false);
     document.querySelector("#step4").classList.add("active");
     predictionPanel.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -1074,12 +1171,6 @@ function createOverviewPanel(data) {
         ["Categorical features", overview.categorical_features]
     ].forEach(([label, value]) => stats.append(createStat(label, value)));
 
-    const analysis = document.createElement("section");
-    analysis.className = "analysis-charts";
-    const analysisHeading = document.createElement("h3");
-    analysisHeading.textContent = "Data analysis charts";
-    analysis.append(analysisHeading);
-
     const dataCharts = document.createElement("div");
     dataCharts.className = "charts-grid charts-grid-3";
     dataCharts.append(
@@ -1097,41 +1188,37 @@ function createOverviewPanel(data) {
             "Percent"
         )
     );
-    analysis.append(dataCharts);
 
     const extraCharts = [
         ...(overview.numeric_distributions || []),
         ...(overview.categorical_charts || [])
     ];
+    const analysisNodes = [dataCharts];
     if (extraCharts.length) {
         const more = document.createElement("div");
         more.className = "charts-grid";
         extraCharts.forEach(chart => {
             more.append(createBarChart(chart.title, chart.labels, chart.values, "Count"));
         });
-        analysis.append(more);
+        analysisNodes.push(more);
     }
 
-    const modelCharts = document.createElement("section");
-    modelCharts.className = "analysis-charts";
-    const modelHeading = document.createElement("h3");
-    modelHeading.textContent = "Model analysis charts";
     const modelChartsHost = document.createElement("div");
     modelChartsHost.id = "modelAnalysisCharts";
     modelChartsHost.className = "charts-grid";
     modelChartsHost.append(createModelAnalysisCharts(data));
-    modelCharts.append(modelHeading, modelChartsHost);
 
-    const comparison = document.createElement("div");
-    comparison.className = "comparison-block";
-    const heading = document.createElement("h3");
-    heading.textContent = "Quick model ranking";
     const tableHost = document.createElement("div");
     tableHost.id = "comparisonTable";
     tableHost.append(createComparisonTable(data));
-    comparison.append(heading, tableHost);
 
-    wrapper.append(stats, analysis, modelCharts, createDataSection(data.target), comparison);
+    wrapper.append(
+        stats,
+        createCollapsibleBlock("Data analysis charts", analysisNodes, { className: "analysis-charts" }),
+        createCollapsibleBlock("Model analysis charts", [modelChartsHost], { className: "analysis-charts" }),
+        createCollapsibleBlock("Data table", [createDataSection(data.target, { compact: true })], { collapsed: true }),
+        createCollapsibleBlock("Quick model ranking", [tableHost], { className: "comparison-block" })
+    );
     return wrapper;
 }
 
@@ -1222,17 +1309,20 @@ function refreshModelAnalysisCharts(data) {
     host.replaceChildren(createModelAnalysisCharts(data));
 }
 
-function createDataSection(target) {
+function createDataSection(target, { compact = false } = {}) {
     const section = document.createElement("section");
     section.className = "dataset-table-card";
     const header = document.createElement("div");
     header.className = "dataset-table-header";
     const title = document.createElement("div");
-    const heading = document.createElement("h3");
-    heading.textContent = "Data table";
+    if (!compact) {
+        const heading = document.createElement("h3");
+        heading.textContent = "Data table";
+        title.append(heading);
+    }
     const hint = document.createElement("p");
     hint.textContent = "The target column is highlighted.";
-    title.append(heading, hint);
+    title.append(hint);
 
     const pageSizeLabel = document.createElement("label");
     pageSizeLabel.textContent = "Rows per page";
@@ -1463,16 +1553,15 @@ function createModelPanel(result, isClassification) {
         : [["mae", "MAE"], ["mse", "MSE"], ["rmse", "RMSE"], ["r2", "R²"]];
     metrics.forEach(([key, label]) => metricGrid.append(createStat(label, result[key] ?? "—")));
 
-    const importanceSection = document.createElement("div");
-    importanceSection.className = "importance-section";
-    const importanceHeading = document.createElement("div");
-    const importanceTitle = document.createElement("h3");
-    importanceTitle.textContent = "Important features";
     const importanceHelp = document.createElement("p");
     importanceHelp.textContent = "Based on permutation importance on the test set; higher values mean stronger impact on model performance.";
-    importanceHeading.append(importanceTitle, importanceHelp);
-    importanceSection.append(importanceHeading, createImportanceList(result.feature_importance || []));
-    wrapper.append(heading, metricGrid, importanceSection);
+    const importanceList = createImportanceList(result.feature_importance || []);
+
+    wrapper.append(
+        heading,
+        createCollapsibleBlock("Metrics", [metricGrid]),
+        createCollapsibleBlock("Important features", [importanceHelp, importanceList])
+    );
     return wrapper;
 }
 
