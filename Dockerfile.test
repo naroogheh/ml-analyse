@@ -10,7 +10,7 @@ COPY requirements.txt requirements-dev.txt ./
 RUN python -m pip install --upgrade pip \
     && python -m pip install -r requirements-dev.txt
 
-COPY ml_service.py .
+COPY ml_service/ ml_service/
 COPY samples/ samples/
 COPY tests/ tests/
 

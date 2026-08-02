@@ -1,0 +1,3 @@
+ALLOWED_EXTENSIONS = {".xlsx", ".xls", ".csv"}
+MAX_ROWS = 100_000
+RANDOM_STATE = 42

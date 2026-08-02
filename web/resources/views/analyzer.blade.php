@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>ML Analyzer</title>
+    <meta name="description" content="Run machine learning algorithms on Excel and CSV files">
+    <link rel="stylesheet" href="{{ asset('assets/app.css') }}">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <header class="topbar">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M4 17V7m5 10v-6m5 6V4m5 13V9"/></svg>
+            </span>
+            <div>
+                <strong>ML Analyzer</strong>
+                <span>Automated data analysis</span>
+            </div>
+        </div>
+        <span class="service-status" id="serviceStatus">
+            <i aria-hidden="true"></i> Ready for upload
+        </span>
+    </header>
+
+    <main id="main" class="container">
+        <section class="hero">
+            <span class="eyebrow">No coding required</span>
+            <h1>Turn your dataset into a model comparison report</h1>
+            <p>Upload an Excel or CSV file, choose the target column, and compare multiple models side by side.</p>
+        </section>
+
+        <ol class="steps" aria-label="Analysis steps">
+            <li class="active" id="step1"><span>1</span><div><strong>Upload</strong><small>Select a data file</small></div></li>
+            <li id="step2"><span>2</span><div><strong>Configure</strong><small>Choose target column y</small></div></li>
+            <li id="step3"><span>3</span><div><strong>Results</strong><small>Compare models</small></div></li>
+        </ol>
+
+        <section class="panel" id="uploadPanel">
+            <div class="panel-heading">
+                <div>
+                    <span class="section-number">01</span>
+                    <h2>Data file</h2>
+                </div>
+                <span class="hint">Max 20 MB</span>
+            </div>
+
+            <label class="drop-zone" id="dropZone" for="dataFile">
+                <input id="dataFile" type="file" accept=".xlsx,.xls,.csv" required>
+                <span class="upload-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5h14v-5"/></svg>
+                </span>
+                <strong id="dropTitle">Drop a file here or click to browse</strong>
+                <small id="dropSubtitle">XLSX, XLS, and CSV formats</small>
+            </label>
+            <p class="message" id="uploadMessage" role="alert" aria-live="polite"></p>
+        </section>
+
+        <section class="panel hidden" id="configPanel">
+            <div class="panel-heading">
+                <div>
+                    <span class="section-number">02</span>
+                    <h2>Analysis setup</h2>
+                </div>
+                <span class="file-badge" id="fileBadge"></span>
+            </div>
+            <div class="config-grid">
+                <div class="field">
+                    <label for="targetColumn">Target column (y)</label>
+                    <select id="targetColumn"></select>
+                    <small>All other columns are used as features (X).</small>
+                </div>
+                <div class="dataset-summary" aria-label="Dataset summary">
+                    <div><strong id="rowCount">—</strong><span>Rows</span></div>
+                    <div><strong id="columnCount">—</strong><span>Columns</span></div>
+                    <div><strong id="featureCount">—</strong><span>X features</span></div>
+                </div>
+            </div>
+            <button class="primary-button" id="analyzeButton" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9m5 10V5m5 14v-7m5 7V3"/></svg>
+                <span>Run models and compare results</span>
+            </button>
+            <div class="processing-progress hidden" id="processingProgress" aria-live="polite">
+                <div class="progress-meta">
+                    <span id="progressStage">Preparing data</span>
+                    <strong id="progressPercent">0%</strong>
+                </div>
+                <div
+                    class="progress-track"
+                    id="progressBar"
+                    role="progressbar"
+                    aria-label="Approximate processing progress"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    aria-valuenow="0"
+                >
+                    <i id="progressFill"></i>
+                </div>
+                <small>Progress updates as models complete.</small>
+            </div>
+            <p class="message" id="analyzeMessage" role="alert" aria-live="polite"></p>
+        </section>
+
+        <section class="results hidden" id="resultsPanel">
+            <div class="results-header">
+                <div>
+                    <span class="eyebrow">Final report</span>
+                    <h2>Algorithm performance comparison</h2>
+                </div>
+                <div class="problem-badge">
+                    <small>Problem type</small>
+                    <strong id="problemType">—</strong>
+                </div>
+            </div>
+
+            <div class="summary-cards">
+                <article><span>Best model</span><strong id="bestModel">—</strong></article>
+                <article><span>Training rows</span><strong id="trainRows">—</strong></article>
+                <article><span>Test rows</span><strong id="testRows">—</strong></article>
+                <article><span>Ranking metric</span><strong id="rankingMetric">—</strong></article>
+            </div>
+
+            <div class="tabs-card">
+                <div class="tabs-nav" id="resultsTabs" role="tablist" aria-label="Dataset and algorithm report"></div>
+                <div class="tabs-content" id="tabPanels"></div>
+            </div>
+        </section>
+    </main>
+
+    <footer>Data processing runs on the local Python service.</footer>
+    <script src="{{ asset('assets/app.js') }}"></script>
+</body>
+</html>

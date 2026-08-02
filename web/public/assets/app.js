@@ -7,7 +7,7 @@ const targetColumn = document.querySelector("#targetColumn");
 const analyzeButton = document.querySelector("#analyzeButton");
 let selectedFile = null;
 
-const faNumber = (value) => new Intl.NumberFormat("fa-IR", {
+const formatNumber = (value) => new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 4
 }).format(value);
 
@@ -38,7 +38,7 @@ fileInput.addEventListener("change", () => {
 });
 
 targetColumn.addEventListener("change", () => {
-    document.querySelector("#featureCount").textContent = faNumber(Math.max(0, targetColumn.options.length - 1));
+    document.querySelector("#featureCount").textContent = formatNumber(Math.max(0, targetColumn.options.length - 1));
 });
 
 analyzeButton.addEventListener("click", analyze);
@@ -49,16 +49,16 @@ async function inspectFile(file) {
     message.textContent = "";
 
     if (!["xlsx", "xls", "csv"].includes(extension)) {
-        message.textContent = "فرمت فایل معتبر نیست. فایل XLSX، XLS یا CSV انتخاب کنید.";
+        message.textContent = "Invalid file format. Choose an XLSX, XLS, or CSV file.";
         return;
     }
     if (file.size > 20 * 1024 * 1024) {
-        message.textContent = "حجم فایل بیشتر از ۲۰ مگابایت است.";
+        message.textContent = "File size exceeds 20 MB.";
         return;
     }
 
     selectedFile = file;
-    setBusy(true, "در حال خواندن ستون‌ها...");
+    setBusy(true, "Reading columns...");
     try {
         const data = await postFile("columns");
         targetColumn.replaceChildren(...data.columns.map(column => {
@@ -70,9 +70,9 @@ async function inspectFile(file) {
         document.querySelector("#dropTitle").textContent = file.name;
         document.querySelector("#dropSubtitle").textContent = formatBytes(file.size);
         document.querySelector("#fileBadge").textContent = file.name;
-        document.querySelector("#rowCount").textContent = faNumber(data.rows);
-        document.querySelector("#columnCount").textContent = faNumber(data.columns.length);
-        document.querySelector("#featureCount").textContent = faNumber(Math.max(0, data.columns.length - 1));
+        document.querySelector("#rowCount").textContent = formatNumber(data.rows);
+        document.querySelector("#columnCount").textContent = formatNumber(data.columns.length);
+        document.querySelector("#featureCount").textContent = formatNumber(Math.max(0, data.columns.length - 1));
         configPanel.classList.remove("hidden");
         document.querySelector("#step2").classList.add("active");
         configPanel.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -86,50 +86,88 @@ async function inspectFile(file) {
 async function analyze() {
     if (!selectedFile || !targetColumn.value) return;
     const message = document.querySelector("#analyzeMessage");
-    let progress = 2;
-    let progressTimer = null;
     message.textContent = "";
     analyzeButton.disabled = true;
-    analyzeButton.querySelector("span").textContent = "مدل‌ها در حال آموزش هستند...";
-    document.querySelector("#serviceStatus").innerHTML = "<i aria-hidden=\"true\"></i> در حال پردازش";
-    setProcessingProgress(progress, "در حال آماده‌سازی فایل");
+    analyzeButton.querySelector("span").textContent = "Training models...";
+    document.querySelector("#serviceStatus").innerHTML = "<i aria-hidden=\"true\"></i> Processing";
+    setProcessingProgress(5, "Preparing data");
 
     try {
-        const data = await postFileWithProgress("analyze", targetColumn.value, {
+        const start = await postFileWithProgress("analyze/start", targetColumn.value, {
             onUpload: ratio => {
-                progress = Math.max(progress, Math.round(5 + ratio * 15));
-                setProcessingProgress(progress, "در حال ارسال و خواندن داده‌ها");
+                setProcessingProgress(Math.round(5 + ratio * 10), "Uploading and reading data");
             },
-            onProcessing: () => {
-                progress = Math.max(progress, 22);
-                setProcessingProgress(progress, "در حال پیش‌پردازش و آموزش مدل‌ها");
-                progressTimer = window.setInterval(() => {
-                    const increment = progress < 45 ? 3 : progress < 75 ? 2 : 1;
-                    progress = Math.min(92, progress + increment);
-                    const stage = progress < 45
-                        ? "در حال پاک‌سازی و آماده‌سازی داده‌ها"
-                        : progress < 78
-                            ? "در حال آموزش الگوریتم‌ها"
-                            : "در حال محاسبه معیارها و اهمیت ویژگی‌ها";
-                    setProcessingProgress(progress, stage);
-                }, 700);
-            }
+            onProcessing: () => setProcessingProgress(15, "Preprocessing data")
         });
-        window.clearInterval(progressTimer);
-        setProcessingProgress(100, "پردازش با موفقیت کامل شد");
-        renderResults(data);
+
+        const models = start.models || [];
+        if (!models.length) throw new Error("No models were found to run.");
+
+        const state = {
+            ...start,
+            results: [],
+            model_errors: [],
+            best_model: "—"
+        };
+        initResultsShell(state, models);
         resultsPanel.classList.remove("hidden");
         document.querySelector("#step3").classList.add("active");
         resultsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+        await paint();
+
+        for (let index = 0; index < models.length; index += 1) {
+            const modelName = models[index].name;
+            const percent = Math.round((index / models.length) * 85) + 15;
+            setProcessingProgress(
+                percent,
+                `Training: ${modelName} (${formatNumber(index + 1)} of ${formatNumber(models.length)})`
+            );
+            markModelTabStatus(modelName, "running");
+            await paint();
+
+            const payload = await postForm("analyze/run", {
+                job_id: start.job_id,
+                model: modelName
+            });
+
+            if (payload.error && !payload.result) {
+                state.model_errors.push({ model: payload.model || modelName, error: payload.error });
+                fillModelTabError(modelName, payload.error);
+                await paint();
+                continue;
+            }
+
+            state.results.push(payload.result);
+            fillModelTabResult(state, payload.result);
+            updateBestModel(state);
+            await paint();
+        }
+
+        if (!state.results.length) {
+            throw new Error("None of the models could run on this dataset.");
+        }
+
+        setProcessingProgress(100, "Processing completed successfully");
     } catch (error) {
-        window.clearInterval(progressTimer);
-        setProcessingProgress(progress, "پردازش ناموفق بود", true);
+        setProcessingProgress(0, "Processing failed", true);
         message.textContent = error.message;
     } finally {
         analyzeButton.disabled = false;
-        analyzeButton.querySelector("span").textContent = "اجرای مدل‌ها و مقایسه نتایج";
-        document.querySelector("#serviceStatus").innerHTML = "<i aria-hidden=\"true\"></i> آماده دریافت فایل";
+        analyzeButton.querySelector("span").textContent = "Run models and compare results";
+        document.querySelector("#serviceStatus").innerHTML = "<i aria-hidden=\"true\"></i> Ready for upload";
     }
+}
+
+function paint() {
+    return new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+}
+
+function csrfToken() {
+    return document.querySelector('meta[name="csrf-token"]')?.content || "";
+}
+
+function apiUrl(action) {
+    return `/api/${action.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 async function postFile(action, target = "", fields = {}) {
@@ -138,17 +176,22 @@ async function postFile(action, target = "", fields = {}) {
     if (target) body.append("target", target);
     Object.entries(fields).forEach(([key, value]) => body.append(key, String(value)));
 
-    const response = await fetch(`api.php?action=${encodeURIComponent(action)}`, {
+    const response = await fetch(apiUrl(action), {
         method: "POST",
+        headers: {
+            "X-CSRF-TOKEN": csrfToken(),
+            "Accept": "application/json",
+            "X-Requested-With": "XMLHttpRequest"
+        },
         body
     });
     let data;
     try {
         data = await response.json();
     } catch {
-        throw new Error("پاسخ سرویس قابل خواندن نیست.");
+        throw new Error("Unable to read the service response.");
     }
-    if (!response.ok || data.error) throw new Error(data.error || "خطایی در پردازش رخ داد.");
+    if (!response.ok || data.error) throw new Error(data.error || "An error occurred during processing.");
     return data;
 }
 
@@ -159,9 +202,12 @@ function postFileWithProgress(action, target, callbacks = {}) {
         body.append("target", target);
 
         const xhr = new XMLHttpRequest();
-        xhr.open("POST", `api.php?action=${encodeURIComponent(action)}`);
+        xhr.open("POST", apiUrl(action));
         xhr.timeout = 190000;
         xhr.responseType = "json";
+        xhr.setRequestHeader("X-CSRF-TOKEN", csrfToken());
+        xhr.setRequestHeader("Accept", "application/json");
+        xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
 
         xhr.upload.addEventListener("progress", event => {
             if (event.lengthComputable) callbacks.onUpload?.(event.loaded / event.total);
@@ -170,19 +216,44 @@ function postFileWithProgress(action, target, callbacks = {}) {
         xhr.addEventListener("load", () => {
             const data = xhr.response;
             if (!data || typeof data !== "object") {
-                reject(new Error("پاسخ سرویس قابل خواندن نیست."));
+                reject(new Error("Unable to read the service response."));
                 return;
             }
             if (xhr.status < 200 || xhr.status >= 300 || data.error) {
-                reject(new Error(data.error || "خطایی در پردازش رخ داد."));
+                reject(new Error(data.error || "An error occurred during processing."));
                 return;
             }
             resolve(data);
         });
-        xhr.addEventListener("timeout", () => reject(new Error("زمان پردازش بیش از حد مجاز شد.")));
-        xhr.addEventListener("error", () => reject(new Error("ارتباط با سرویس پردازش برقرار نشد.")));
+        xhr.addEventListener("timeout", () => reject(new Error("Processing timed out.")));
+        xhr.addEventListener("error", () => reject(new Error("Could not connect to the processing service.")));
         xhr.send(body);
     });
+}
+
+async function postForm(action, fields = {}) {
+    const body = new FormData();
+    Object.entries(fields).forEach(([key, value]) => body.append(key, String(value)));
+
+    const response = await fetch(apiUrl(action), {
+        method: "POST",
+        headers: {
+            "X-CSRF-TOKEN": csrfToken(),
+            "Accept": "application/json",
+            "X-Requested-With": "XMLHttpRequest"
+        },
+        body
+    });
+    let data;
+    try {
+        data = await response.json();
+    } catch {
+        throw new Error("Unable to read the service response.");
+    }
+    if (!response.ok || (data.error && !data.result && !data.model)) {
+        throw new Error(data.error || "An error occurred during processing.");
+    }
+    return data;
 }
 
 function setProcessingProgress(percent, stage, isError = false) {
@@ -191,32 +262,132 @@ function setProcessingProgress(percent, stage, isError = false) {
     panel.classList.remove("hidden");
     panel.classList.toggle("is-error", isError);
     document.querySelector("#progressStage").textContent = stage;
-    document.querySelector("#progressPercent").textContent = `${faNumber(normalized)}٪`;
+    document.querySelector("#progressPercent").textContent = `${formatNumber(normalized)}%`;
     document.querySelector("#progressFill").style.width = `${normalized}%`;
     document.querySelector("#progressBar").setAttribute("aria-valuenow", String(normalized));
 }
 
-function renderResults(data) {
+function initResultsShell(data, models = []) {
     const isClassification = data.problem_type === "classification";
-    document.querySelector("#problemType").textContent = isClassification ? "دسته‌بندی" : "رگرسیون";
-    document.querySelector("#bestModel").textContent = data.best_model;
-    document.querySelector("#trainRows").textContent = faNumber(data.train_rows);
-    document.querySelector("#testRows").textContent = faNumber(data.test_rows);
+    document.querySelector("#problemType").textContent = isClassification ? "Classification" : "Regression";
+    document.querySelector("#bestModel").textContent = "—";
+    document.querySelector("#trainRows").textContent = formatNumber(data.train_rows);
+    document.querySelector("#testRows").textContent = formatNumber(data.test_rows);
     document.querySelector("#rankingMetric").textContent = data.ranking_metric;
 
     const tabs = document.querySelector("#resultsTabs");
     const panels = document.querySelector("#tabPanels");
     tabs.replaceChildren();
     panels.replaceChildren();
+    addResultTab(tabs, panels, "Data overview", createOverviewPanel(data), true);
 
-    addResultTab(tabs, panels, "نمای کلی داده‌ها", createOverviewPanel(data), true);
-    data.results.forEach(result => {
-        const title = result.model === data.best_model ? `${result.model} — بهترین` : result.model;
-        addResultTab(tabs, panels, title, createModelPanel(result, isClassification));
+    models.forEach(model => {
+        const panel = createPendingModelPanel(model.name);
+        addResultTab(tabs, panels, model.name, panel, false, model.name);
+        markModelTabStatus(model.name, "pending");
     });
 }
 
-function addResultTab(tabList, panelList, title, content, selected = false) {
+function createPendingModelPanel(modelName) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "model-panel model-panel-pending";
+    wrapper.dataset.modelName = modelName;
+    const message = document.createElement("p");
+    message.className = "empty-state";
+    message.textContent = `Waiting to train ${modelName}...`;
+    wrapper.append(message);
+    return wrapper;
+}
+
+function findModelTab(modelName) {
+    const tabs = document.querySelector("#resultsTabs");
+    return [...tabs.children].find(tab => tab.dataset.modelName === modelName) || null;
+}
+
+function findModelPanel(modelName) {
+    const tab = findModelTab(modelName);
+    if (!tab) return null;
+    return document.getElementById(tab.getAttribute("aria-controls"));
+}
+
+function markModelTabStatus(modelName, status) {
+    const tab = findModelTab(modelName);
+    if (!tab) return;
+    tab.classList.remove("is-pending", "is-running", "is-ready", "is-error");
+    tab.classList.add(`is-${status}`);
+    if (status === "running") {
+        const panel = findModelPanel(modelName);
+        if (panel) {
+            panel.replaceChildren();
+            const message = document.createElement("p");
+            message.className = "empty-state";
+            message.textContent = `Training ${modelName}...`;
+            panel.append(message);
+        }
+    }
+}
+
+function fillModelTabResult(data, result) {
+    const isClassification = data.problem_type === "classification";
+    const tabs = document.querySelector("#resultsTabs");
+    const panels = document.querySelector("#tabPanels");
+    const tab = findModelTab(result.model);
+    const panel = findModelPanel(result.model);
+    if (!tab || !panel) return;
+
+    panel.replaceChildren(createModelPanel(result, isClassification));
+    markModelTabStatus(result.model, "ready");
+    refreshComparisonTable(data);
+    selectTab(tabs, panels, [...tabs.children].indexOf(tab));
+}
+
+function fillModelTabError(modelName, errorMessage) {
+    const tabs = document.querySelector("#resultsTabs");
+    const panels = document.querySelector("#tabPanels");
+    const tab = findModelTab(modelName);
+    const panel = findModelPanel(modelName);
+    if (!tab || !panel) return;
+
+    const message = document.createElement("p");
+    message.className = "empty-state error-state";
+    message.textContent = errorMessage || "This model failed.";
+    panel.replaceChildren(message);
+    markModelTabStatus(modelName, "error");
+    selectTab(tabs, panels, [...tabs.children].indexOf(tab));
+}
+
+function updateBestModel(data) {
+    if (!data.results.length) return;
+    const isClassification = data.problem_type === "classification";
+    const best = data.results.reduce((current, item) => {
+        if (!current) return item;
+        return isClassification
+            ? (item.f1 > current.f1 ? item : current)
+            : (item.r2 > current.r2 ? item : current);
+    }, null);
+    data.best_model = best.model;
+    document.querySelector("#bestModel").textContent = best.model;
+    refreshComparisonTable(data);
+    refreshBestBadges(data.best_model);
+}
+
+function refreshBestBadges(bestModel) {
+    const tabs = document.querySelector("#resultsTabs");
+    [...tabs.children].forEach((tab, index) => {
+        if (index === 0) return;
+        const baseName = tab.dataset.modelName;
+        if (!baseName) return;
+        tab.textContent = baseName === bestModel ? `${baseName} — Best` : baseName;
+    });
+}
+
+function refreshComparisonTable(data) {
+    const container = document.querySelector("#comparisonTable");
+    if (!container) return;
+    container.replaceChildren(createComparisonTable(data));
+}
+
+function addResultTab(tabList, panelList, title, content, selected = false, modelName = null) {
     const index = tabList.children.length;
     const tabId = `result-tab-${index}`;
     const panelId = `result-panel-${index}`;
@@ -229,6 +400,7 @@ function addResultTab(tabList, panelList, title, content, selected = false) {
     button.setAttribute("aria-selected", String(selected));
     button.tabIndex = selected ? 0 : -1;
     button.textContent = title;
+    if (modelName) button.dataset.modelName = modelName;
 
     const panel = document.createElement("section");
     panel.id = panelId;
@@ -246,8 +418,8 @@ function addResultTab(tabList, panelList, title, content, selected = false) {
         let nextIndex = index;
         if (event.key === "Home") nextIndex = 0;
         if (event.key === "End") nextIndex = count - 1;
-        if (event.key === "ArrowLeft") nextIndex = (index + 1) % count;
-        if (event.key === "ArrowRight") nextIndex = (index - 1 + count) % count;
+        if (event.key === "ArrowRight") nextIndex = (index + 1) % count;
+        if (event.key === "ArrowLeft") nextIndex = (index - 1 + count) % count;
         selectTab(tabList, panelList, nextIndex);
         tabList.children[nextIndex].focus();
     });
@@ -273,10 +445,10 @@ function createOverviewPanel(data) {
     const stats = document.createElement("div");
     stats.className = "mini-stats";
     [
-        ["تعداد ردیف", overview.rows],
-        ["تعداد ویژگی", overview.feature_count],
-        ["ویژگی عددی", overview.numeric_features],
-        ["ویژگی متنی", overview.categorical_features]
+        ["Rows", overview.rows],
+        ["Features", overview.feature_count],
+        ["Numeric features", overview.numeric_features],
+        ["Categorical features", overview.categorical_features]
     ].forEach(([label, value]) => stats.append(createStat(label, value)));
 
     const charts = document.createElement("div");
@@ -286,21 +458,24 @@ function createOverviewPanel(data) {
             overview.target_chart.title,
             overview.target_chart.labels,
             overview.target_chart.values,
-            "تعداد"
+            "Count"
         ),
         createBarChart(
-            "درصد مقادیر خالی ویژگی‌ها",
+            "Missing values by feature (%)",
             overview.missing_values.map(item => item.feature),
             overview.missing_values.map(item => item.percent),
-            "درصد"
+            "Percent"
         )
     );
 
     const comparison = document.createElement("div");
     comparison.className = "comparison-block";
     const heading = document.createElement("h3");
-    heading.textContent = "رتبه‌بندی سریع مدل‌ها";
-    comparison.append(heading, createComparisonTable(data));
+    heading.textContent = "Quick model ranking";
+    const tableHost = document.createElement("div");
+    tableHost.id = "comparisonTable";
+    tableHost.append(createComparisonTable(data));
+    comparison.append(heading, tableHost);
     wrapper.append(stats, charts, createDataSection(data.target), comparison);
     return wrapper;
 }
@@ -312,19 +487,19 @@ function createDataSection(target) {
     header.className = "dataset-table-header";
     const title = document.createElement("div");
     const heading = document.createElement("h3");
-    heading.textContent = "جدول داده‌ها";
+    heading.textContent = "Data table";
     const hint = document.createElement("p");
-    hint.textContent = "ستون هدف با رنگ متفاوت مشخص شده است.";
+    hint.textContent = "The target column is highlighted.";
     title.append(heading, hint);
 
     const pageSizeLabel = document.createElement("label");
-    pageSizeLabel.textContent = "ردیف در صفحه";
+    pageSizeLabel.textContent = "Rows per page";
     const pageSize = document.createElement("select");
-    pageSize.setAttribute("aria-label", "تعداد ردیف در هر صفحه");
+    pageSize.setAttribute("aria-label", "Rows per page");
     [10, 25, 50].forEach(value => {
         const option = document.createElement("option");
         option.value = String(value);
-        option.textContent = faNumber(value);
+        option.textContent = formatNumber(value);
         pageSize.append(option);
     });
     pageSizeLabel.append(pageSize);
@@ -344,7 +519,7 @@ async function loadDataPage(container, target, page, perPage) {
     container.setAttribute("aria-busy", "true");
     const loading = document.createElement("p");
     loading.className = "empty-state";
-    loading.textContent = "در حال دریافت داده‌های این صفحه...";
+    loading.textContent = "Loading this page...";
     container.replaceChildren(loading);
 
     try {
@@ -371,7 +546,7 @@ function renderDataPage(container, target, data) {
     const headRow = document.createElement("tr");
     const rowNumberHead = document.createElement("th");
     rowNumberHead.scope = "col";
-    rowNumberHead.textContent = "ردیف";
+    rowNumberHead.textContent = "Row";
     headRow.append(rowNumberHead);
     data.columns.forEach(column => {
         const th = document.createElement("th");
@@ -379,7 +554,7 @@ function renderDataPage(container, target, data) {
         th.textContent = column;
         if (column === target) {
             th.className = "target-column";
-            th.title = "ستون هدف (y)";
+            th.title = "Target column (y)";
         }
         headRow.append(th);
     });
@@ -390,7 +565,7 @@ function renderDataPage(container, target, data) {
         const tr = document.createElement("tr");
         const numberCell = document.createElement("td");
         numberCell.className = "row-number";
-        numberCell.textContent = faNumber(data.start_row + rowIndex);
+        numberCell.textContent = formatNumber(data.start_row + rowIndex);
         tr.append(numberCell);
         values.forEach((value, columnIndex) => {
             const td = document.createElement("td");
@@ -405,13 +580,13 @@ function renderDataPage(container, target, data) {
 
     const pagination = document.createElement("nav");
     pagination.className = "pagination";
-    pagination.setAttribute("aria-label", "صفحه‌بندی جدول داده‌ها");
-    const previous = createPageButton("صفحه قبل", data.page <= 1, () => {
+    pagination.setAttribute("aria-label", "Data table pagination");
+    const previous = createPageButton("Previous", data.page <= 1, () => {
         loadDataPage(container, target, data.page - 1, data.per_page);
     });
     const status = document.createElement("span");
-    status.textContent = `صفحه ${faNumber(data.page)} از ${faNumber(data.total_pages)} — ${faNumber(data.total_rows)} ردیف`;
-    const next = createPageButton("صفحه بعد", data.page >= data.total_pages, () => {
+    status.textContent = `Page ${formatNumber(data.page)} of ${formatNumber(data.total_pages)} — ${formatNumber(data.total_rows)} rows`;
+    const next = createPageButton("Next", data.page >= data.total_pages, () => {
         loadDataPage(container, target, data.page + 1, data.per_page);
     });
     pagination.append(previous, status, next);
@@ -431,7 +606,7 @@ function createStat(label, value) {
     const item = document.createElement("div");
     const strong = document.createElement("strong");
     const span = document.createElement("span");
-    strong.textContent = typeof value === "number" ? faNumber(value) : value;
+    strong.textContent = typeof value === "number" ? formatNumber(value) : value;
     span.textContent = label;
     item.append(strong, span);
     return item;
@@ -449,7 +624,7 @@ function createBarChart(title, labels, values, unit) {
     if (!labels.length) {
         const empty = document.createElement("p");
         empty.className = "empty-state";
-        empty.textContent = "داده‌ای برای نمایش وجود ندارد.";
+        empty.textContent = "No data to display.";
         chart.append(empty);
     }
 
@@ -467,7 +642,7 @@ function createBarChart(title, labels, values, unit) {
         fill.style.width = `${width}%`;
         track.append(fill);
         const value = document.createElement("strong");
-        value.textContent = `${faNumber(values[index])}${unit === "درصد" ? "٪" : ""}`;
+        value.textContent = `${formatNumber(values[index])}${unit === "Percent" ? "%" : ""}`;
         row.append(rowLabel, track, value);
         chart.append(row);
     });
@@ -481,8 +656,8 @@ function createComparisonTable(data) {
     const table = document.createElement("table");
     const isClassification = data.problem_type === "classification";
     const columns = isClassification
-        ? [["model", "الگوریتم"], ["accuracy", "Accuracy"], ["f1", "F1"], ["log_loss", "Log Loss"]]
-        : [["model", "الگوریتم"], ["mae", "MAE"], ["rmse", "RMSE"], ["r2", "R²"]];
+        ? [["model", "Algorithm"], ["accuracy", "Accuracy"], ["f1", "F1"], ["log_loss", "Log Loss"]]
+        : [["model", "Algorithm"], ["mae", "MAE"], ["rmse", "RMSE"], ["r2", "R²"]];
     const head = document.createElement("thead");
     const headRow = document.createElement("tr");
     columns.forEach(([, label]) => {
@@ -493,16 +668,26 @@ function createComparisonTable(data) {
     });
     head.append(headRow);
     const body = document.createElement("tbody");
-    data.results.forEach(result => {
+    const results = data.results || [];
+    if (!results.length) {
+        const row = document.createElement("tr");
+        const cell = document.createElement("td");
+        cell.colSpan = columns.length;
+        cell.className = "empty-state";
+        cell.textContent = "Model results will appear here as they complete...";
+        row.append(cell);
+        body.append(row);
+    }
+    results.forEach(result => {
         const row = document.createElement("tr");
         if (result.model === data.best_model) row.className = "best";
         columns.forEach(([key], index) => {
             const cell = document.createElement("td");
-            cell.textContent = typeof result[key] === "number" ? faNumber(result[key]) : (result[key] ?? "—");
+            cell.textContent = typeof result[key] === "number" ? formatNumber(result[key]) : (result[key] ?? "—");
             if (index === 0 && result.model === data.best_model) {
                 const badge = document.createElement("span");
                 badge.className = "best-label";
-                badge.textContent = "بهترین";
+                badge.textContent = "Best";
                 cell.append(badge);
             }
             row.append(cell);
@@ -523,10 +708,10 @@ function createModelPanel(result, isClassification) {
     const h3 = document.createElement("h3");
     h3.textContent = result.model;
     const description = document.createElement("p");
-    description.textContent = `تابع هزینه: ${result.cost_function}`;
+    description.textContent = `Cost function: ${result.cost_function}`;
     title.append(h3, description);
     const time = document.createElement("span");
-    time.textContent = `زمان آموزش: ${faNumber(result.training_time)} ثانیه`;
+    time.textContent = `Training time: ${formatNumber(result.training_time)} s`;
     heading.append(title, time);
 
     const metricGrid = document.createElement("div");
@@ -540,9 +725,9 @@ function createModelPanel(result, isClassification) {
     importanceSection.className = "importance-section";
     const importanceHeading = document.createElement("div");
     const importanceTitle = document.createElement("h3");
-    importanceTitle.textContent = "ویژگی‌های مهم";
+    importanceTitle.textContent = "Important features";
     const importanceHelp = document.createElement("p");
-    importanceHelp.textContent = "براساس Permutation Importance روی داده آزمون؛ عدد بزرگ‌تر یعنی اثر بیشتر بر عملکرد مدل.";
+    importanceHelp.textContent = "Based on permutation importance on the test set; higher values mean stronger impact on model performance.";
     importanceHeading.append(importanceTitle, importanceHelp);
     importanceSection.append(importanceHeading, createImportanceList(result.feature_importance || []));
     wrapper.append(heading, metricGrid, importanceSection);
@@ -555,7 +740,7 @@ function createImportanceList(items) {
     if (!items.length) {
         const empty = document.createElement("p");
         empty.className = "empty-state";
-        empty.textContent = "اهمیت ویژگی برای این مدل قابل محاسبه نبود.";
+        empty.textContent = "Feature importance could not be computed for this model.";
         return empty;
     }
     items.forEach(item => {
@@ -569,7 +754,7 @@ function createImportanceList(items) {
         fill.style.width = `${item.relative}%`;
         track.append(fill);
         const value = document.createElement("strong");
-        value.textContent = faNumber(item.importance);
+        value.textContent = formatNumber(item.importance);
         row.append(label, track, value);
         list.append(row);
     });
@@ -580,12 +765,12 @@ function setBusy(busy, text = "") {
     fileInput.disabled = busy;
     if (busy) {
         document.querySelector("#dropTitle").textContent = text;
-        document.querySelector("#dropSubtitle").textContent = "لطفاً چند لحظه صبر کنید";
+        document.querySelector("#dropSubtitle").textContent = "Please wait a moment";
     }
 }
 
 function formatBytes(bytes) {
-    if (bytes < 1024) return `${faNumber(bytes)} بایت`;
-    if (bytes < 1024 ** 2) return `${faNumber(bytes / 1024)} کیلوبایت`;
-    return `${faNumber(bytes / 1024 ** 2)} مگابایت`;
+    if (bytes < 1024) return `${formatNumber(bytes)} B`;
+    if (bytes < 1024 ** 2) return `${formatNumber(bytes / 1024)} KB`;
+    return `${formatNumber(bytes / 1024 ** 2)} MB`;
 }

@@ -9,3 +9,10 @@ __pycache__
 .cursor
 agent-transcripts
 terminals
+web/vendor
+web/node_modules
+web/.env
+web/storage/logs/*
+web/storage/framework/cache/data/*
+web/storage/framework/sessions/*
+web/storage/framework/views/*

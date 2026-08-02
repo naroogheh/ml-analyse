@@ -6,6 +6,16 @@ services:
     ports:
       - "${WEB_PORT:-8001}:80"
     environment:
+      APP_NAME: "ML Analyzer"
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: "${LARAVEL_APP_KEY:-base64:pEF7qbWVDwhAl8xovhCHqcNH9BmQyZfPt8dOZ31U5ek=}"
+      APP_URL: "http://127.0.0.1:${WEB_PORT:-8001}"
+      APP_LOCALE: en
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+      QUEUE_CONNECTION: sync
+      LOG_CHANNEL: stderr
       PYTHON_API: http://ml-api:5000
     depends_on:
       ml-api:

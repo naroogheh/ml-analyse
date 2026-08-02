@@ -88,6 +88,74 @@ def test_regression_analysis_returns_models_metrics_and_importance(client):
         assert {"feature", "importance", "relative"} <= result["feature_importance"][0].keys()
 
 
+def test_progressive_regression_runs_models_one_by_one(client):
+    start_response = client.post(
+        "/analyze/start",
+        data={
+            "file": sample_upload("house_prices.csv"),
+            "target": "price_million_toman",
+        },
+        content_type="multipart/form-data",
+    )
+    start = start_response.get_json()
+    assert start_response.status_code == 200, start
+    assert start["problem_type"] == "regression"
+    assert start["job_id"]
+    assert len(start["models"]) == 9
+
+    results = []
+    for model in start["models"]:
+        run_response = client.post(
+            "/analyze/run",
+            data={"job_id": start["job_id"], "model": model["name"]},
+            content_type="multipart/form-data",
+        )
+        payload = run_response.get_json()
+        assert run_response.status_code == 200, payload
+        assert "result" in payload
+        results.append(payload["result"])
+
+    assert len(results) == 9
+    assert all("r2" in result for result in results)
+
+
+def test_progressive_classification_runs_models_one_by_one(client):
+    start_response = client.post(
+        "/analyze/start",
+        data={
+            "file": sample_upload("breast_cancer.csv"),
+            "target": "diagnosis",
+        },
+        content_type="multipart/form-data",
+    )
+    start = start_response.get_json()
+    assert start_response.status_code == 200, start
+    assert start["problem_type"] == "classification"
+    assert start["data_overview"]["target_chart"]["kind"] == "classes"
+
+    first = start["models"][0]["name"]
+    run_response = client.post(
+        "/analyze/run",
+        data={"job_id": start["job_id"], "model": first},
+        content_type="multipart/form-data",
+    )
+    payload = run_response.get_json()
+    assert run_response.status_code == 200, payload
+    assert payload["result"]["model"] == first
+    assert 0 <= payload["result"]["f1"] <= 1
+
+
+def test_analyze_run_rejects_unknown_job(client):
+    response = client.post(
+        "/analyze/run",
+        data={"job_id": "missing", "model": "Linear Regression"},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 404
+    error = response.get_json()["error"].lower()
+    assert "expired" in error or "not found" in error
+
+
 def test_classification_analysis_returns_models_metrics_and_balanced_chart(client):
     response = client.post(
         "/analyze",
@@ -115,11 +183,11 @@ def test_classification_analysis_returns_models_metrics_and_balanced_chart(clien
 @pytest.mark.parametrize(
     ("data", "expected_status", "message_fragment"),
     [
-        ({"file": (BytesIO(b"hello"), "data.txt")}, 415, "فرمت"),
+        ({"file": (BytesIO(b"hello"), "data.txt")}, 415, "format"),
         (
             {"file": sample_upload("house_prices.csv"), "target": "missing_column"},
             400,
-            "ستون هدف",
+            "Target column",
         ),
     ],
 )

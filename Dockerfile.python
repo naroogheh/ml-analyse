@@ -10,7 +10,7 @@ COPY requirements.txt .
 RUN python -m pip install --upgrade pip \
     && python -m pip install -r requirements.txt
 
-COPY ml_service.py .
+COPY ml_service/ ml_service/
 
 EXPOSE 5000
 

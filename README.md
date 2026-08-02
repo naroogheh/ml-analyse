@@ -1,80 +1,89 @@
 # ML Analyzer
 
-یک رابط فارسی PHP برای بارگذاری فایل Excel/CSV و مقایسه خودکار الگوریتم‌های یادگیری ماشین.
+An English Laravel UI for uploading Excel/CSV files and automatically comparing machine learning algorithms.
 
-## قابلیت‌ها
+## Features
 
-- پشتیبانی از `xlsx`، `xls` و `csv`
-- انتخاب ستون هدف (`y`) در رابط کاربری
-- استفاده خودکار از سایر ستون‌ها به‌عنوان ویژگی‌های `X`
-- تشخیص خودکار مسئله دسته‌بندی یا رگرسیون
-- مدیریت مقادیر خالی و ستون‌های متنی
-- تقسیم داده به ۸۰٪ آموزش و ۲۰٪ آزمون
-- نمایش تابع هزینه، معیارهای ارزیابی و زمان آموزش هر مدل
+- Supports `xlsx`, `xls`, and `csv`
+- Choose the target column (`y`) in the UI
+- Uses all other columns as features (`X`)
+- Automatically detects classification vs regression
+- Handles missing values and categorical columns
+- Splits data into 80% train and 20% test
+- Shows cost function, evaluation metrics, and training time for each model
 
-مدل‌های دسته‌بندی شامل Logistic Regression، Random Forest، Extra Trees، Gradient Boosting، AdaBoost، Decision Tree، KNN، SVM و Gaussian Naive Bayes هستند. مدل‌های رگرسیون شامل Linear Regression، Ridge، Elastic Net، Random Forest، Extra Trees، Gradient Boosting، AdaBoost، Decision Tree و KNN هستند.
+Classification models include Logistic Regression, Random Forest, Extra Trees, Gradient Boosting, AdaBoost, Decision Tree, KNN, SVM, and Gaussian Naive Bayes. Regression models include Linear Regression, Ridge, Elastic Net, Random Forest, Extra Trees, Gradient Boosting, AdaBoost, Decision Tree, and KNN.
 
-## اجرا با Docker Compose
+## Project structure
 
-اگر Docker Desktop نصب است، کل برنامه را با یک فرمان اجرا کنید:
+- `web/` — Laravel app (UI and API proxy)
+- `ml_service/` — Python service for training and evaluating models
+
+## Run with Docker Compose
+
+If Docker Desktop is installed, start the full stack with:
 
 ```powershell
 docker compose up --build
 ```
 
-پس از سالم شدن هر دو سرویس، برنامه در آدرس زیر در دسترس است:
+Once both services are healthy, open:
 
 ```text
 http://127.0.0.1:8001
 ```
 
-پورت پیش‌فرض Docker برابر `8001` است و برای نمونه با `$env:WEB_PORT=8090` قابل تغییر است.
+The default Docker port is `8001`. Change it with `$env:WEB_PORT=8090`.
 
-برای توقف و حذف کانتینرها:
+Stop and remove containers:
 
 ```powershell
 docker compose down
 ```
 
-## اجرای تست‌ها در Docker
+## Run tests in Docker
 
-تست‌های API، تشخیص نوع مسئله، معیارهای مدل‌ها، نمودار داده و اهمیت ویژگی‌ها با دستور زیر اجرا می‌شوند:
+API, problem-type detection, model metrics, data charts, and feature-importance tests:
 
 ```powershell
 docker compose --profile test run --rm tests
 ```
 
-## پیش‌نیازها
+## Requirements
 
-- PHP 8.1 یا جدیدتر با افزونه `curl`
-- Python 3.11 یا جدیدتر
+- PHP 8.2+ with Composer
+- Python 3.11+
 
-## نصب و اجرا در Windows
+## Install and run on Windows
 
-در PowerShell و داخل پوشه پروژه:
+In PowerShell, from the project root, start the Python service:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-python ml_service.py
+python -m ml_service
 ```
 
-سپس در یک PowerShell دیگر:
+Then in another PowerShell window, start Laravel:
 
 ```powershell
-php -S 127.0.0.1:8000
+cd web
+composer install
+copy .env.example .env
+php artisan key:generate
+php artisan serve --host=127.0.0.1 --port=8000
 ```
 
-مرورگر را در آدرس زیر باز کنید:
+Open:
 
 ```text
 http://127.0.0.1:8000
 ```
 
-## نکات
+## Notes
 
-- سرویس Python به‌صورت پیش‌فرض روی `127.0.0.1:5000` اجرا می‌شود.
-- نشانی سرویس Python با متغیر محیطی `PYTHON_API` قابل تغییر است.
-- حداکثر حجم فایل ۲۰ مگابایت و حداکثر تعداد ردیف ۱۰۰٬۰۰۰ است.
-- برای داده‌های واقعی، بهتر است تعداد نمونه هر کلاس کافی و داده‌ها تمیز باشند.
+- The Python service runs on `127.0.0.1:5000` by default.
+- Override the Python service URL with the `PYTHON_API` environment variable.
+- Maximum file size is 20 MB and maximum row count is 100,000.
+- For real datasets, prefer enough samples per class and clean data.
