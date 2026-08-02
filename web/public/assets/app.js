@@ -1214,8 +1214,8 @@ function createOverviewPanel(data) {
 
     wrapper.append(
         createGuideTip(
-            "Explore the dataset first.",
-            "Charts show feature types, target distribution, and missing values. Collapse sections you do not need to reduce scrolling."
+            "",
+            "Charts show feature types, target distribution, and missing values. Collapse sections you do not need."
         ),
         stats,
         createCollapsibleBlock("Data analysis charts", analysisNodes, { className: "analysis-charts" }),
@@ -1229,9 +1229,13 @@ function createOverviewPanel(data) {
 function createGuideTip(title, text, quiet = false) {
     const tip = document.createElement("p");
     tip.className = quiet ? "guide-tip guide-tip-quiet" : "guide-tip";
-    const strong = document.createElement("strong");
-    strong.textContent = title;
-    tip.append(strong, document.createTextNode(" " + text));
+    if (title) {
+        const strong = document.createElement("strong");
+        strong.textContent = title;
+        tip.append(strong, document.createTextNode(" " + text));
+    } else {
+        tip.textContent = text;
+    }
     return tip;
 }
 
@@ -1572,13 +1576,8 @@ function createModelPanel(result, isClassification) {
 
     wrapper.append(
         heading,
-        createGuideTip(
-            "Model detail.",
-            "Metrics are measured on the held-out test set. Feature importance shows which inputs most affect this model.",
-            true
-        ),
-        createCollapsibleBlock("Metrics", [metricGrid]),
-        createCollapsibleBlock("Important features", [importanceHelp, importanceList])
+        metricGrid,
+        createCollapsibleBlock("Important features", [importanceHelp, importanceList], { collapsed: false })
     );
     return wrapper;
 }
