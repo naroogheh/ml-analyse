@@ -198,7 +198,7 @@ function switchToDatasetSource() {
     selectedFile = null;
     fileInput.value = "";
     document.querySelector("#dropTitle").textContent = "Drop a file here or click to browse";
-    document.querySelector("#dropSubtitle").textContent = "XLSX, XLS, and CSV formats";
+    document.querySelector("#dropSubtitle").textContent = "XLSX, XLS, and CSV · first row should be column names";
     if (!selectedDataset) {
         configPanel.classList.add("hidden");
         clearAlgorithmSelect();
@@ -1213,6 +1213,10 @@ function createOverviewPanel(data) {
     tableHost.append(createComparisonTable(data));
 
     wrapper.append(
+        createGuideTip(
+            "Explore the dataset first.",
+            "Charts show feature types, target distribution, and missing values. Collapse sections you do not need to reduce scrolling."
+        ),
         stats,
         createCollapsibleBlock("Data analysis charts", analysisNodes, { className: "analysis-charts" }),
         createCollapsibleBlock("Model analysis charts", [modelChartsHost], { className: "analysis-charts" }),
@@ -1220,6 +1224,15 @@ function createOverviewPanel(data) {
         createCollapsibleBlock("Quick model ranking", [tableHost], { className: "comparison-block" })
     );
     return wrapper;
+}
+
+function createGuideTip(title, text, quiet = false) {
+    const tip = document.createElement("p");
+    tip.className = quiet ? "guide-tip guide-tip-quiet" : "guide-tip";
+    const strong = document.createElement("strong");
+    strong.textContent = title;
+    tip.append(strong, document.createTextNode(" " + text));
+    return tip;
 }
 
 function createFeatureTypeDonut(overview) {
@@ -1559,6 +1572,11 @@ function createModelPanel(result, isClassification) {
 
     wrapper.append(
         heading,
+        createGuideTip(
+            "Model detail.",
+            "Metrics are measured on the held-out test set. Feature importance shows which inputs most affect this model.",
+            true
+        ),
         createCollapsibleBlock("Metrics", [metricGrid]),
         createCollapsibleBlock("Important features", [importanceHelp, importanceList])
     );

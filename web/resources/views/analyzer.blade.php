@@ -33,13 +33,28 @@
                 <h1>Turn your dataset into a model comparison report</h1>
                 <p>Upload an Excel or CSV file, or pick a sklearn dataset. Run supervised model comparison now — unsupervised workflows are coming soon.</p>
             </section>
+
+            <ol class="howto" aria-label="How to use ML Analyzer">
+                <li>
+                    <strong>1. Choose data</strong>
+                    <span>Upload your file or select a built-in sklearn dataset.</span>
+                </li>
+                <li>
+                    <strong>2. Set the target</strong>
+                    <span>Pick the column you want to predict, then keep or trim algorithms.</span>
+                </li>
+                <li>
+                    <strong>3. Compare results</strong>
+                    <span>Review charts and metrics, then optionally open Prediction.</span>
+                </li>
+            </ol>
         </div>
 
         <ol class="steps steps-four" id="stepsNav" aria-label="Analysis steps">
-            <li class="active" id="step1"><span>1</span><div><strong>Upload</strong><small>Select a data file</small></div></li>
-            <li id="step2"><span>2</span><div><strong>Configure</strong><small>Choose target and algorithms</small></div></li>
-            <li id="step3"><span>3</span><div><strong>Results</strong><small>Compare models</small></div></li>
-            <li class="step-prediction" id="step4"><span>4</span><div><strong>Prediction</strong><small>Enter data and predict</small></div></li>
+            <li class="active" id="step1"><span>1</span><div><strong>Upload</strong><small>Choose your data</small></div></li>
+            <li id="step2"><span>2</span><div><strong>Configure</strong><small>Target + algorithms</small></div></li>
+            <li id="step3"><span>3</span><div><strong>Results</strong><small>Compare &amp; explore</small></div></li>
+            <li class="step-prediction" id="step4"><span>4</span><div><strong>Prediction</strong><small>Score new rows</small></div></li>
         </ol>
 
         <div id="setupWorkspace">
@@ -56,6 +71,11 @@
                 </div>
 
                 <div class="panel-body" id="uploadPanelBody">
+                    <p class="guide-tip">
+                        <strong>Start here.</strong>
+                        Use <em>Upload file</em> for your own Excel/CSV (max 20 MB), or <em>Sklearn datasets</em> to try the app without uploading anything.
+                    </p>
+
                     <div class="source-toggle" role="tablist" aria-label="Data source">
                         <button class="source-option active" type="button" id="sourceFileButton" data-source="file" role="tab" aria-selected="true">
                             Upload file
@@ -72,8 +92,11 @@
                                 <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5h14v-5"/></svg>
                             </span>
                             <strong id="dropTitle">Drop a file here or click to browse</strong>
-                            <small id="dropSubtitle">XLSX, XLS, and CSV formats</small>
+                            <small id="dropSubtitle">XLSX, XLS, and CSV · first row should be column names</small>
                         </label>
+                        <p class="guide-tip guide-tip-quiet">
+                            Tip: include a target column (the value you want to predict) plus at least one feature column.
+                        </p>
                     </div>
 
                     <div class="dataset-source hidden" id="datasetSourcePanel">
@@ -84,6 +107,9 @@
                             </select>
                             <small id="sklearnDatasetHint">No upload needed. Datasets ship with scikit-learn.</small>
                         </div>
+                        <p class="guide-tip guide-tip-quiet">
+                            Tip: Iris / Wine / Breast cancer are classification; Diabetes / California housing are regression.
+                        </p>
                     </div>
 
                     <p class="message" id="uploadMessage" role="alert" aria-live="polite"></p>
@@ -102,6 +128,11 @@
                     <span class="file-badge" id="fileBadge"></span>
                 </div>
                 <div class="panel-body" id="configPanelBody">
+                    <p class="guide-tip">
+                        <strong>What to do next.</strong>
+                        Stay on <em>Supervised</em>, choose the target column to predict, review algorithms, then press Run.
+                    </p>
+
                     <div class="learning-mode" role="radiogroup" aria-label="Learning mode">
                         <button
                             class="learning-option active"
@@ -138,7 +169,7 @@
                             <div class="field">
                                 <label for="targetColumn">Target column (y)</label>
                                 <select id="targetColumn"></select>
-                                <small>All other columns are used as features (X).</small>
+                                <small>This is the value the models will try to predict. All other columns become features (X).</small>
                             </div>
                             <div class="dataset-summary" aria-label="Dataset summary">
                                 <div><strong id="rowCount">—</strong><span>Rows</span></div>
@@ -146,15 +177,21 @@
                                 <div><strong id="featureCount">—</strong><span>X features</span></div>
                             </div>
                         </div>
+                        <p class="guide-tip guide-tip-quiet">
+                            Tip: few unique values in the target usually means classification; many continuous values usually means regression. The app detects this automatically.
+                        </p>
                         <div class="field algorithm-field">
                             <label for="algorithmSelect">Algorithms</label>
                             <select id="algorithmSelect" multiple disabled></select>
-                            <small>All matching algorithms are selected by default. Search and remove any you do not want to run.</small>
+                            <small>All matching algorithms start selected. Remove any you do not want to train to save time.</small>
                         </div>
                         <button class="primary-button" id="analyzeButton" type="button">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9m5 10V5m5 14v-7m5 7V3"/></svg>
                             <span>Run models and compare results</span>
                         </button>
+                        <p class="guide-tip guide-tip-quiet">
+                            After you run, setup panels hide so you can focus on results. Use <em>Edit setup</em> anytime to change the target or algorithms.
+                        </p>
                         <p class="message" id="analyzeMessage" role="alert" aria-live="polite"></p>
                     </div>
                 </div>
@@ -174,6 +211,10 @@
                 <button class="ghost-button" id="editSetupButton" type="button">Edit setup</button>
             </div>
             <div class="panel-body" id="runSummaryBody">
+                <p class="guide-tip">
+                    <strong>While models train.</strong>
+                    Stay on the <em>Data overview</em> tab to explore charts. Algorithm tabs fill in as each model finishes — they will not auto-switch.
+                </p>
                 <div class="processing-progress hidden" id="processingProgress">
                     <div class="progress-meta">
                         <span id="progressStage">Preparing data</span>
@@ -190,7 +231,7 @@
                     >
                         <i id="progressFill"></i>
                     </div>
-                    <small>Progress updates as models complete.</small>
+                    <small>Progress updates as models complete. Larger datasets take longer.</small>
                 </div>
                 <p class="message" id="runSummaryMessage" role="alert" aria-live="polite"></p>
             </div>
@@ -212,6 +253,10 @@
             </div>
 
             <div class="panel-body" id="resultsPanelBody">
+                <p class="guide-tip">
+                    <strong>How to read this.</strong>
+                    The cards show the top model and split sizes. Open <em>Data overview</em> for charts, then open each algorithm tab for metrics and feature importance.
+                </p>
                 <div class="summary-cards">
                     <article><span>Best model</span><strong id="bestModel">—</strong></article>
                     <article><span>Training rows</span><strong id="trainRows">—</strong></article>
@@ -237,7 +282,10 @@
                 </button>
             </div>
             <div class="panel-body" id="predictionGateBody">
-                <p>Open this step when you are ready to enter feature values and score trained models.</p>
+                <p class="guide-tip">
+                    <strong>Optional next step.</strong>
+                    After reviewing results, open Prediction to enter feature values and see what each trained model would output.
+                </p>
                 <button class="predict-button" id="openPredictionButton" type="button">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
                     <span>Open Prediction</span>
@@ -265,11 +313,15 @@
             </div>
 
             <div class="panel-body" id="predictionPanelBody">
+                <p class="guide-tip">
+                    <strong>How prediction works.</strong>
+                    1) Keep or trim models · 2) Fill every feature field · 3) Press Predict · Compare outputs in the table (Best is marked).
+                </p>
                 <div class="prediction-controls">
                     <div class="field">
                         <label for="predictionModel">Models</label>
                         <select id="predictionModel" multiple></select>
-                        <small>All trained models are selected by default.</small>
+                        <small>All trained models are selected by default. Comparing several models helps spot disagreement.</small>
                     </div>
                 </div>
 

@@ -134,6 +134,50 @@ button, label { touch-action: manipulation; }
     color: var(--md-sys-color-on-surface-variant); font-size: 16px;
     margin: 16px auto 0; max-width: 620px; line-height: 1.6;
 }
+.howto {
+    list-style: none;
+    margin: 28px auto 0;
+    padding: 0;
+    max-width: 920px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+.howto li {
+    display: grid;
+    gap: 6px;
+    padding: 14px 16px;
+    border-radius: var(--md-shape-lg);
+    border: 1px solid var(--md-sys-color-outline-variant);
+    background: color-mix(in srgb, var(--md-sys-color-primary-container) 35%, white);
+}
+.howto strong {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--md-sys-color-primary);
+}
+.howto span {
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--md-sys-color-on-surface-variant);
+}
+.guide-tip {
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: var(--md-shape-md);
+    border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 22%, var(--md-sys-color-outline-variant));
+    background: color-mix(in srgb, var(--md-sys-color-primary-container) 42%, white);
+    color: var(--md-sys-color-on-primary-container);
+    font-size: 13px;
+    line-height: 1.5;
+}
+.guide-tip strong { font-weight: 700; }
+.guide-tip em { font-style: normal; font-weight: 700; }
+.guide-tip-quiet {
+    border-color: var(--md-sys-color-outline-variant);
+    background: var(--md-sys-color-surface-container-low);
+    color: var(--md-sys-color-on-surface-variant);
+}
 
 .steps {
     max-width: 920px; margin: 40px auto 28px; padding: 18px;
@@ -996,6 +1040,7 @@ footer {
     .steps li { display: grid; text-align: center; justify-items: center; gap: 6px; }
     .steps li small { display: none; }
     .panel { padding: 20px; }
+    .howto { grid-template-columns: 1fr; }
     .config-grid { grid-template-columns: 1fr; }
     .learning-mode { grid-template-columns: 1fr; }
     .summary-cards { grid-template-columns: repeat(2, 1fr); }
