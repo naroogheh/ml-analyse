@@ -1,64 +1,135 @@
 # ML Analyzer
 
-An English Laravel UI for uploading Excel/CSV files or choosing built-in scikit-learn datasets, then automatically comparing machine learning algorithms.
+An English Laravel + Python app for turning a dataset into a side-by-side machine learning comparison report — no coding required.
+
+Upload an Excel/CSV file or pick a built-in scikit-learn dataset, choose a target column, compare algorithms, explore charts, then optionally score new rows with trained models.
 
 ## Features
 
-- Supports `xlsx`, `xls`, and `csv`, or built-in sklearn datasets (no upload required)
-- Choose the target column (`y`) in the UI
-- Uses all other columns as features (`X`)
-- Automatically detects classification vs regression
-- Handles missing values and categorical columns
-- Splits data into 80% train and 20% test
-- Shows cost function, evaluation metrics, and training time for each model
+### Data sources
+- Upload `xlsx`, `xls`, or `csv` (max 20 MB, max 100,000 rows)
+- Or use built-in sklearn datasets with no upload: Iris, Wine, Breast cancer, Digits, Diabetes, California housing
 
-Built-in sklearn datasets include Iris, Wine, Breast cancer, Digits, Diabetes, and California housing.
+### Analysis workflow
+1. **Upload / choose data** — file drop zone or sklearn dataset picker
+2. **Configure** — pick learning mode, target column (`y`), and algorithms
+3. **Results** — progressive per-model training with live progress
+4. **Prediction** — optional step to score new feature values on trained models
 
-Classification models include Logistic Regression, Random Forest, Extra Trees, Gradient Boosting, AdaBoost, Decision Tree, KNN, SVM, and Gaussian Naive Bayes. Regression models include Linear Regression, Ridge, Elastic Net, Random Forest, Extra Trees, Gradient Boosting, AdaBoost, Decision Tree, and KNN.
+### Supervised learning
+- Auto-detects **classification** vs **regression** from the target column
+- All other columns are used as features (`X`)
+- Missing values and categorical columns are handled automatically
+- 80% train / 20% test split
+- Multi-select algorithms (all matching models selected by default)
+
+**Classification:** Logistic Regression, Random Forest, Extra Trees, Gradient Boosting, AdaBoost, Decision Tree, KNN, SVM, Gaussian Naive Bayes
+
+**Regression:** Linear Regression, Ridge, Elastic Net, Random Forest, Extra Trees, Gradient Boosting, AdaBoost, Decision Tree, KNN
+
+### Unsupervised learning
+- UI mode is available with a **Coming soon** state
+- Clustering / pattern-discovery runs are not enabled yet
+
+### Results & charts
+- Data overview stays open by default while models train (tabs do not auto-switch)
+- Feature-type donut, target distribution, missing-value chart
+- Numeric / categorical feature distributions
+- Model score, training time, and top-feature charts
+- Per-model metrics, cost function, training time, and feature importance
+- Overflow tab menu (`⋯`) when there are many algorithm tabs
+- Collapsible panels to reduce vertical scrolling
+
+### Prediction
+- Prediction step stays closed until you open it
+- Multi-model predict with a comparison table
+- Best model is highlighted
 
 ## Project structure
 
-- `web/` — Laravel app (UI and API proxy)
-- `ml_service/` — Python service for training and evaluating models
+```text
+ML/
+├── web/                 Laravel UI + API proxy
+├── ml_service/          Python Flask/Waitress ML API
+├── samples/             Sample CSV files for local tests
+├── tests/               Python API tests
+├── compose.yaml         Docker Compose stack
+├── Dockerfile.php
+├── Dockerfile.python
+└── Dockerfile.test
+```
+
+### Key endpoints (Python)
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `GET` | `/health` | Health check |
+| `GET` | `/datasets` | List built-in sklearn datasets |
+| `POST` | `/columns` | Column metadata (`file` or `dataset`) |
+| `POST` | `/models` | Available algorithms for a target |
+| `POST` | `/data` | Paginated data preview |
+| `POST` | `/analyze/start` | Prepare job + data overview |
+| `POST` | `/analyze/run` | Train one model for a job |
+| `POST` | `/predict` | Predict with fitted models |
+
+Laravel proxies these under `/api/*` (for example `/api/datasets`, `/api/analyze/start`).
 
 ## Run with Docker Compose
 
-If Docker Desktop is installed, start the full stack with:
+Requires Docker Desktop.
 
 ```powershell
 docker compose up --build
 ```
 
-Once both services are healthy, open:
+When both services are healthy, open:
 
 ```text
 http://127.0.0.1:8001
 ```
 
-The default Docker port is `8001`. Change it with `$env:WEB_PORT=8090`.
+Default web port is `8001`. Change it with:
 
-Stop and remove containers:
+```powershell
+$env:WEB_PORT=8090
+docker compose up --build
+```
+
+Live code mounts are configured for `web/` and `ml_service/`, so UI/asset and Python service changes apply without rebuilding in most cases. After Python module changes, recreate the API container if needed:
+
+```powershell
+docker compose up -d --force-recreate ml-api
+```
+
+Stop:
 
 ```powershell
 docker compose down
 ```
 
-## Run tests in Docker
+## Run tests
 
-API, problem-type detection, model metrics, data charts, and feature-importance tests:
+Python API tests (columns, sklearn datasets, progressive analyze, metrics, charts, prediction):
 
 ```powershell
 docker compose --profile test run --rm tests
 ```
 
-## Requirements
+Or locally with the project venv:
+
+```powershell
+python -m pytest tests -q
+```
+
+## Requirements (local run)
 
 - PHP 8.2+ with Composer
 - Python 3.11+
+- Node is not required for the current static UI assets
 
-## Install and run on Windows
+## Install and run on Windows (without Docker)
 
-In PowerShell, from the project root, start the Python service:
+Start the Python service:
 
 ```powershell
 python -m venv .venv
@@ -67,7 +138,7 @@ python -m pip install -r requirements.txt
 python -m ml_service
 ```
 
-Then in another PowerShell window, start Laravel:
+In another PowerShell window, start Laravel:
 
 ```powershell
 cd web
@@ -83,9 +154,31 @@ Open:
 http://127.0.0.1:8000
 ```
 
-## Notes
+Set `PYTHON_API` in `web/.env` if the Python service is not on `http://127.0.0.1:5000`.
 
-- The Python service runs on `127.0.0.1:5000` by default.
-- Override the Python service URL with the `PYTHON_API` environment variable.
-- Maximum file size is 20 MB and maximum row count is 100,000.
-- For real datasets, prefer enough samples per class and clean data.
+## Configuration notes
+
+- Python service default: `127.0.0.1:5000`
+- Override with `PYTHON_API` (Docker Compose already points `web` → `http://ml-api:5000`)
+- Max upload size: **20 MB**
+- Max rows: **100,000**
+- UI language: English (LTR)
+- Static assets use cache-busting query params (`?v=filemtime`)
+
+## Sample datasets
+
+Local CSV samples under `samples/` (also useful for tests):
+
+- `house_prices.csv` — regression
+- `breast_cancer.csv` — classification
+
+Built-in sklearn datasets are available directly in the UI under **Sklearn datasets**.
+
+## Typical user flow
+
+1. Open the app and choose **Upload file** or **Sklearn datasets**
+2. Keep **Supervised** mode, select the target column, trim algorithms if needed
+3. Click **Run models and compare results**
+4. Explore **Data overview** charts while models finish
+5. Open algorithm tabs (or `⋯` for overflow) to compare metrics
+6. Optionally click **Open Prediction**, enter feature values, and compare model outputs
